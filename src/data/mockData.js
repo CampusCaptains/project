@@ -1,13 +1,45 @@
 export const INITIAL_DATA = {
+  users: [
+    {
+      id: 'ADM-001',
+      name: 'Main Campus Admin',
+      email: 'admin@campus.edu',
+      password: 'Admin@123',
+      role: 'Admin',
+      status: 'Approved',
+      isMainAdmin: true,
+      department: 'Administration',
+    },
+    {
+      id: 'STU-101',
+      name: 'Aarav Sharma',
+      email: 'aarav@campus.edu',
+      password: 'Student@123',
+      role: 'Student',
+      status: 'Approved',
+      linkedStudentId: 'STU-101',
+      department: 'Computer Science',
+    },
+    {
+      id: 'FAC-201',
+      name: 'Prof. Rajesh Mehta',
+      email: 'rajesh@campus.edu',
+      password: 'Faculty@123',
+      role: 'Faculty',
+      status: 'Approved',
+      department: 'Computer Science',
+    },
+  ],
+
   students: [
     {
-      id: 'STU-001',
+      id: 'STU-101',
       name: 'Aarav Sharma',
       roll: 'CS202401',
       department: 'Computer Science',
       semester: 5,
       section: 'A',
-      email: 'aarav.sharma@smartcampus.edu.in',
+      email: 'aarav@campus.edu',
       phone: '+91 98765 43210',
       cgpa: 8.64,
       mentor: 'Dr. Meera Krishnan',
@@ -386,7 +418,7 @@ export const INITIAL_DATA = {
   fees: [
     {
       id: 'FEE-2026-01',
-      studentId: 'STU-001',
+      studentId: 'STU-101',
       title: 'Semester 5 Tuition Fee',
       category: 'Academic',
       amount: 68500,
@@ -397,7 +429,7 @@ export const INITIAL_DATA = {
     },
     {
       id: 'FEE-2026-02',
-      studentId: 'STU-001',
+      studentId: 'STU-101',
       title: 'Hostel & Mess Charges (Odd Sem)',
       category: 'Hostel',
       amount: 32000,
@@ -408,7 +440,7 @@ export const INITIAL_DATA = {
     },
     {
       id: 'FEE-2026-03',
-      studentId: 'STU-001',
+      studentId: 'STU-101',
       title: 'End-Semester Examination Fee',
       category: 'Examination',
       amount: 3500,
@@ -419,7 +451,7 @@ export const INITIAL_DATA = {
     },
     {
       id: 'FEE-2026-04',
-      studentId: 'STU-001',
+      studentId: 'STU-101',
       title: 'Annual TechFest & Innovation Lab Fee',
       category: 'Activity',
       amount: 1800,

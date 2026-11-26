@@ -168,7 +168,7 @@ export default function StudentsPage({ globalSearch = '' }) {
                       </p>
                     </div>
                   </div>
-                  {canManage && student.id !== 'STU-001' && (
+                  {canManage && student.id !== 'STU-101' && (
                     <button
                       type="button"
                       onClick={() => deleteStudent(student.id)}

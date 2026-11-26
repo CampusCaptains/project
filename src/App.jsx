@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { CampusProvider } from './context/CampusContext';
+import { useEffect, useState } from 'react';
+import { CampusProvider, useCampus } from './context/CampusContext';
 import Sidebar from './components/Sidebar';
 import Navbar from './components/Navbar';
 import AICopilot from './components/AICopilot';
@@ -18,11 +18,24 @@ import ComplaintsPage from './pages/ComplaintsPage';
 import LoginPortal from './pages/LoginPortal';
 
 function CampusShell() {
+  const { currentUser } = useCampus();
   const [activePage, setActivePage] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [focusedNote, setFocusedNote] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Reset navigation & overlays whenever authentication state changes
+  useEffect(() => {
+    setActivePage('dashboard');
+    setMobileMenuOpen(false);
+    setCopilotOpen(false);
+  }, [currentUser?.id]);
+
+  // Gatekeeper: require sign-in before rendering dashboard or modules
+  if (!currentUser) {
+    return <LoginPortal onNavigate={setActivePage} />;
+  }
 
   const handleAskAIWithNote = (note) => {
     setFocusedNote(note);
@@ -92,6 +105,7 @@ function CampusShell() {
           onSearchChange={setSearchQuery}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onOpenCopilot={() => setCopilotOpen(true)}
+          onNavigate={setActivePage}
         />
 
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">

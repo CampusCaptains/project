@@ -1,12 +1,6 @@
-import { Menu, RotateCcw, Search, Sparkles } from 'lucide-react';
+import { LogOut, Menu, RotateCcw, Search, ShieldAlert, Sparkles } from 'lucide-react';
 import { useCampus } from '../context/CampusContext';
 import { NAV_ITEMS } from './Sidebar';
-
-const ROLES = [
-  { id: 'student', label: 'Student' },
-  { id: 'faculty', label: 'Faculty' },
-  { id: 'admin', label: 'Admin' },
-];
 
 export default function Navbar({
   activePage,
@@ -14,9 +8,18 @@ export default function Navbar({
   onSearchChange,
   onOpenMobileMenu,
   onOpenCopilot,
+  onNavigate,
 }) {
-  const { activeRole, setActiveRole, resetDemoData } = useCampus();
+  const { currentUser, activeRole, pendingUsers, logout, resetDemoData } =
+    useCampus();
   const currentNav = NAV_ITEMS.find((item) => item.id === activePage);
+
+  const roleBadgeClass =
+    activeRole === 'admin'
+      ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
+      : activeRole === 'faculty'
+      ? 'bg-violet-50 text-violet-700 ring-violet-200'
+      : 'bg-indigo-50 text-indigo-700 ring-indigo-200';
 
   return (
     <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur-md sm:px-6">
@@ -54,41 +57,36 @@ export default function Navbar({
         </div>
       </div>
 
-      {/* Right: Role Switcher + Reset + AI Copilot */}
+      {/* Right: Authenticated User Info + Pending Approvals + Copilot + Reset + Logout */}
       <div className="flex items-center gap-2 sm:gap-2.5">
-        <div
-          className="hidden items-center rounded-xl bg-slate-100 p-1 sm:flex"
-          role="group"
-          aria-label="Switch active role"
-        >
-          {ROLES.map((role) => {
-            const selected = activeRole === role.id;
-            return (
-              <button
-                key={role.id}
-                type="button"
-                onClick={() => setActiveRole(role.id)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                  selected
-                    ? 'bg-white text-indigo-700 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {role.label}
-              </button>
-            );
-          })}
-        </div>
+        {activeRole === 'admin' && pendingUsers.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onNavigate?.('dashboard')}
+            className="hidden items-center gap-1.5 rounded-xl bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-200 transition hover:bg-amber-100 sm:inline-flex"
+            title="Review pending account registrations"
+          >
+            <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
+            <span>{pendingUsers.length} Pending</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={resetDemoData}
-          title="Reset Demo Data to initial seed"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-        >
-          <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
-          <span className="hidden xl:inline">Reset Demo Data</span>
-        </button>
+        {/* Signed-in User Badge */}
+        {currentUser && (
+          <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 sm:flex">
+            <div className="text-right leading-tight">
+              <p className="max-w-[130px] truncate text-xs font-semibold text-slate-900">
+                {currentUser.name}
+              </p>
+              <p className="font-mono text-[10px] text-slate-500">{currentUser.id}</p>
+            </div>
+            <span
+              className={`rounded-lg px-2 py-0.5 text-[10px] font-bold ring-1 ${roleBadgeClass}`}
+            >
+              {currentUser.role}
+            </span>
+          </div>
+        )}
 
         <button
           type="button"
@@ -96,7 +94,28 @@ export default function Navbar({
           className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700"
         >
           <Sparkles className="h-3.5 w-3.5 text-amber-200" />
-          <span>✨ AI Campus Copilot</span>
+          <span className="hidden sm:inline">✨ AI Campus Copilot</span>
+          <span className="sm:hidden">✨ AI</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={resetDemoData}
+          title="Reset Demo Data & return to Access Portal"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+        >
+          <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
+          <span className="hidden xl:inline">Reset Demo</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={logout}
+          title="Sign out of SmartCampus"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          <span className="hidden md:inline">Logout</span>
         </button>
       </div>
     </header>

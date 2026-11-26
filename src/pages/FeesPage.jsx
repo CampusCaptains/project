@@ -47,7 +47,7 @@ export default function FeesPage() {
     e.preventDefault();
     if (!form.title.trim() || !form.amount) return;
     addFee({
-      studentId: activeStudent?.id || 'STU-001',
+      studentId: activeStudent?.id || 'STU-101',
       title: form.title,
       category: form.category,
       amount: Number(form.amount) || 0,

@@ -8,13 +8,24 @@ import {
   ClipboardList,
   GraduationCap,
   IndianRupee,
+  ShieldCheck,
   Sparkles,
+  UserCheck,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { useCampus } from '../context/CampusContext';
 
 export default function Dashboard({ onNavigate, onOpenCopilot }) {
-  const { data, activeRole, activeStudent } = useCampus();
+  const {
+    data,
+    currentUser,
+    activeRole,
+    activeStudent,
+    pendingUsers,
+    approveUserAccount,
+    rejectUserAccount,
+  } = useCampus();
 
   const studentAttendance = activeStudent?.attendance || [];
   const overallAttendance = studentAttendance.length
@@ -156,25 +167,104 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
 
   return (
     <div className="space-y-6">
+      {/* Main Admin Pending Account Approvals Panel */}
+      {activeRole === 'admin' && pendingUsers.length > 0 && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-5 shadow-2xs">
+          <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                <ShieldCheck className="h-5 w-5" />
+              </span>
+              <div>
+                <h2 className="text-base font-bold text-amber-950">
+                  Pending Account Approvals ({pendingUsers.length})
+                </h2>
+                <p className="text-xs text-amber-800">
+                  Review new registration requests before granting SmartCampus portal access.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('login')}
+              className="self-start text-xs font-semibold text-amber-900 underline hover:text-amber-950 sm:self-center"
+            >
+              Manage All Accounts →
+            </button>
+          </div>
+
+          <div className="mt-4 space-y-2.5">
+            {pendingUsers.map((applicant) => (
+              <div
+                key={applicant.id}
+                className="flex flex-col justify-between gap-3 rounded-xl border border-amber-200 bg-white p-3.5 sm:flex-row sm:items-center"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-xs font-bold text-indigo-700">
+                    <UserCheck className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-bold text-slate-900">{applicant.name}</p>
+                      <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                        {applicant.role}
+                      </span>
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                        {applicant.department}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      <span className="font-mono font-semibold text-slate-700">
+                        {applicant.id}
+                      </span>{' '}
+                      • {applicant.email}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 self-end sm:self-center">
+                  <button
+                    type="button"
+                    onClick={() => approveUserAccount(applicant.id)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => rejectUserAccount(applicant.id)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                  >
+                    <XCircle className="h-3.5 w-3.5" />
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Welcome Banner */}
       <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:flex-row sm:items-center sm:p-6">
         <div>
           <span className="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 capitalize">
-            {activeRole} Portal
+            {activeRole} Portal • {currentUser?.id}
           </span>
           <h2 className="mt-2 text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
             {activeRole === 'student'
-              ? `Welcome back, ${activeStudent?.name || 'Aarav Sharma'}`
+              ? `Welcome back, ${currentUser?.name || activeStudent?.name || 'Aarav Sharma'}`
               : activeRole === 'faculty'
-              ? 'Welcome, Dr. Meera Krishnan'
-              : 'Campus Operations Control Center'}
+              ? `Welcome, ${currentUser?.name || 'Prof. Rajesh Mehta'}`
+              : `Welcome, ${currentUser?.name || 'Main Campus Admin'}`}
           </h2>
           <p className="mt-1 text-sm text-slate-500">
             {activeRole === 'student'
-              ? `${activeStudent?.department} • Semester ${activeStudent?.semester} • Mentor: ${activeStudent?.mentor}`
+              ? `${activeStudent?.department || currentUser?.department} • Semester ${activeStudent?.semester || 5} • Mentor: ${activeStudent?.mentor || 'Dr. Meera Krishnan'}`
               : activeRole === 'faculty'
-              ? 'Department of Computer Science • Manage classes, attendance, and coursework.'
-              : 'Overview of student records, faculty schedules, transport, and campus helpdesk.'}
+              ? `${currentUser?.department || 'Computer Science'} • Manage classes, attendance, and coursework.`
+              : 'Overview of user approvals, student records, faculty schedules, and campus operations.'}
           </p>
         </div>
         <button
@@ -224,7 +314,7 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
         })}
       </div>
 
-      {/* Attendance Warning Alert (Student or Faculty) */}
+      {/* Attendance Warning Alert (Student) */}
       {lowAttendance.length > 0 && activeRole === 'student' && (
         <div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 p-4 sm:flex-row sm:items-center">
           <div className="flex items-start gap-3">
@@ -334,10 +424,10 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
                   </span>
                   <span className="text-[11px] text-slate-400">{notice.date}</span>
                 </div>
-                <p className="mt-1.5 text-xs font-semibold text-slate-900 line-clamp-2">
+                <p className="mt-1.5 line-clamp-2 text-xs font-semibold text-slate-900">
                   {notice.title}
                 </p>
-                <p className="mt-1 text-[11px] text-slate-500 line-clamp-2">
+                <p className="mt-1 line-clamp-2 text-[11px] text-slate-500">
                   {notice.description}
                 </p>
               </div>

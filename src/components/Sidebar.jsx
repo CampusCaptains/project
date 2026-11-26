@@ -32,25 +32,19 @@ export const NAV_ITEMS = [
 ];
 
 export default function Sidebar({ activePage, onNavigate, mobileOpen, onCloseMobile, onOpenCopilot }) {
-  const { activeRole, activeStudent } = useCampus();
+  const { currentUser, activeRole, activeStudent, pendingUsers } = useCampus();
 
   const personaSummary =
     activeRole === 'student'
       ? {
-          name: activeStudent?.name || 'Aarav Sharma',
-          meta: `${activeStudent?.roll || 'CS202401'} • Sem ${activeStudent?.semester || 5}`,
+          name: currentUser?.name || activeStudent?.name || 'Aarav Sharma',
+          meta: `${currentUser?.id || 'STU-101'} • ${activeStudent?.roll || currentUser?.department || 'Student'}`,
           badge: 'Student',
         }
-      : activeRole === 'faculty'
-      ? {
-          name: 'Dr. Meera Krishnan',
-          meta: 'Professor & HOD • CS',
-          badge: 'Faculty',
-        }
       : {
-          name: 'Dr. Arvind Deshpande',
-          meta: 'Dean & Campus Admin',
-          badge: 'Admin',
+          name: currentUser?.name || 'Campus Staff',
+          meta: `${currentUser?.id || ''} • ${currentUser?.department || currentUser?.email || ''}`,
+          badge: currentUser?.role || 'Staff',
         };
 
   return (
@@ -78,7 +72,7 @@ export default function Sidebar({ activePage, onNavigate, mobileOpen, onCloseMob
                 SmartCampus
               </span>
               <span className="block text-[11px] font-medium text-slate-500">
-                University ERP • Phase 1
+                University ERP • AI Enabled
               </span>
             </div>
           </div>
@@ -98,6 +92,11 @@ export default function Sidebar({ activePage, onNavigate, mobileOpen, onCloseMob
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive = activePage === item.id;
+              const showPendingBadge =
+                activeRole === 'admin' &&
+                pendingUsers.length > 0 &&
+                (item.id === 'dashboard' || item.id === 'login');
+
               return (
                 <button
                   key={item.id}
@@ -118,8 +117,14 @@ export default function Sidebar({ activePage, onNavigate, mobileOpen, onCloseMob
                     }`}
                   />
                   <span className="truncate">{item.label}</span>
-                  {isActive && (
-                    <span className="ml-auto h-1.5 w-1.5 rounded-full bg-indigo-600" />
+                  {showPendingBadge ? (
+                    <span className="ml-auto rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                      {pendingUsers.length}
+                    </span>
+                  ) : (
+                    isActive && (
+                      <span className="ml-auto h-1.5 w-1.5 rounded-full bg-indigo-600" />
+                    )
                   )}
                 </button>
               );
@@ -141,7 +146,7 @@ export default function Sidebar({ activePage, onNavigate, mobileOpen, onCloseMob
               <Sparkles className="h-4 w-4 text-amber-200" />
               <div>
                 <p className="text-xs font-semibold">AI Campus Copilot</p>
-                <p className="text-[11px] text-indigo-100">Phase 2 Ready</p>
+                <p className="text-[11px] text-indigo-100">Study, PDF &amp; Campus AI</p>
               </div>
             </div>
             <span className="rounded-md bg-white/20 px-1.5 py-0.5 text-[10px] font-semibold">
@@ -152,6 +157,7 @@ export default function Sidebar({ activePage, onNavigate, mobileOpen, onCloseMob
           <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-2.5 ring-1 ring-slate-200/80">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-xs font-bold text-indigo-700">
               {personaSummary.name
+                .replace(/^Prof\.\s|^Dr\.\s/, '')
                 .split(' ')
                 .slice(0, 2)
                 .map((n) => n[0])
