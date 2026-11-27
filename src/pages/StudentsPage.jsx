@@ -9,9 +9,7 @@ import {
   Phone,
   AlertCircle,
 } from 'lucide-react';
-import { useCampus } from '../context/CampusContext';
-
-const DEPARTMENTS = ['All', 'Computer Science', 'Information Technology', 'Electronics & Comm.'];
+import { CAMPUS_DEPARTMENTS, departmentsMatch, useCampus } from '../context/CampusContext';
 
 export default function StudentsPage({ globalSearch = '' }) {
   const {
@@ -19,6 +17,8 @@ export default function StudentsPage({ globalSearch = '' }) {
     activeRole,
     activeStudentId,
     setActiveStudentId,
+    visibleStudents,
+    facultyDepartments,
     addStudent,
     deleteStudent,
   } = useCampus();
@@ -30,7 +30,7 @@ export default function StudentsPage({ globalSearch = '' }) {
   const [form, setForm] = useState({
     name: '',
     roll: '',
-    department: 'Computer Science',
+    department: facultyDepartments[0] || 'Computer Science',
     semester: 5,
     section: 'A',
     email: '',
@@ -43,19 +43,30 @@ export default function StudentsPage({ globalSearch = '' }) {
   const canManage = activeRole === 'admin' || activeRole === 'faculty';
   const query = (localSearch || globalSearch).trim().toLowerCase();
 
+  const deptFilterOptions = useMemo(() => {
+    if (activeRole === 'faculty') {
+      return facultyDepartments.length > 1
+        ? ['All', ...facultyDepartments]
+        : facultyDepartments;
+    }
+    return ['All', ...CAMPUS_DEPARTMENTS];
+  }, [activeRole, facultyDepartments]);
+
   const filteredStudents = useMemo(() => {
-    return data.students.filter((student) => {
+    return visibleStudents.filter((student) => {
       const matchesDept =
-        departmentFilter === 'All' || student.department === departmentFilter;
+        activeRole !== 'admin' && facultyDepartments.length === 1
+          ? true
+          : departmentFilter === 'All' || departmentsMatch(student.department, departmentFilter);
       const matchesQuery =
         !query ||
         student.name.toLowerCase().includes(query) ||
         student.roll.toLowerCase().includes(query) ||
-        student.email.toLowerCase().includes(query) ||
-        student.department.toLowerCase().includes(query);
+        (student.email || '').toLowerCase().includes(query) ||
+        (student.department || '').toLowerCase().includes(query);
       return matchesDept && matchesQuery;
     });
-  }, [data.students, departmentFilter, query]);
+  }, [visibleStudents, activeRole, facultyDepartments, departmentFilter, query]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -85,37 +96,47 @@ export default function StudentsPage({ globalSearch = '' }) {
       {/* Header & Controls */}
       <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:flex-row sm:items-center">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">Student Directory</h2>
+          <h2 className="text-lg font-bold text-slate-900">
+            {activeRole === 'student' ? 'My Student Profile' : 'Student Directory'}
+          </h2>
           <p className="text-xs text-slate-500">
-            Showing {filteredStudents.length} of {data.students.length} enrolled students
+            {activeRole === 'student'
+              ? 'Your verified academic enrollment and department record'
+              : activeRole === 'faculty'
+              ? `Department-isolated roster (${facultyDepartments.join(', ') || 'Assigned Dept'}) • Showing ${filteredStudents.length} student${filteredStudents.length === 1 ? '' : 's'}`
+              : `Showing ${filteredStudents.length} of ${data.students.length} enrolled students`}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={localSearch}
-              onChange={(e) => setLocalSearch(e.target.value)}
-              placeholder="Filter by name or roll..."
-              className="rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-xs text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
-            />
-          </div>
+          {activeRole !== 'student' && (
+            <>
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={localSearch}
+                  onChange={(e) => setLocalSearch(e.target.value)}
+                  placeholder="Filter by name or roll..."
+                  className="rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-xs text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                />
+              </div>
 
-          <select
-            value={departmentFilter}
-            onChange={(e) => setDepartmentFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
-          >
-            {DEPARTMENTS.map((dept) => (
-              <option key={dept} value={dept}>
-                {dept}
-              </option>
-            ))}
-          </select>
+              <select
+                value={departmentFilter}
+                onChange={(e) => setDepartmentFilter(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+              >
+                {deptFilterOptions.map((dept) => (
+                  <option key={dept} value={dept}>
+                    {dept === 'All' && activeRole === 'faculty' ? 'All My Departments' : dept}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
 
-          {canManage ? (
+          {canManage && (
             <button
               type="button"
               onClick={() => setModalOpen(true)}
@@ -124,10 +145,6 @@ export default function StudentsPage({ globalSearch = '' }) {
               <Plus className="h-4 w-4" />
               Add Student
             </button>
-          ) : (
-            <span className="rounded-xl bg-slate-100 px-3 py-2 text-[11px] font-medium text-slate-500">
-              Switch to Faculty/Admin to add students
-            </span>
           )}
         </div>
       </div>
@@ -135,13 +152,16 @@ export default function StudentsPage({ globalSearch = '' }) {
       {/* Student Cards / Table */}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {filteredStudents.map((student) => {
-          const avgAttendance = student.attendance.length
+          const trackedAtt = (student.attendance || []).filter((a) => (a.total || 0) > 0);
+          const avgAttendance = trackedAtt.length
             ? Math.round(
-                student.attendance.reduce((sum, a) => sum + a.percentage, 0) /
-                  student.attendance.length
+                trackedAtt.reduce((sum, a) => sum + a.percentage, 0) /
+                  trackedAtt.length
               )
+            : student.attendance?.length
+            ? 100
             : 0;
-          const hasWarning = student.attendance.some((a) => a.percentage < 75);
+          const hasWarning = trackedAtt.some((a) => a.percentage < 75);
           const isCurrent = student.id === activeStudentId;
 
           return (
@@ -185,6 +205,12 @@ export default function StudentsPage({ globalSearch = '' }) {
                     <span className="font-medium text-slate-500">Department:</span>{' '}
                     {student.department}
                   </p>
+                  {student.courseSemester && (
+                    <p>
+                      <span className="font-medium text-slate-500">Program:</span>{' '}
+                      {student.courseSemester}
+                    </p>
+                  )}
                   <p>
                     <span className="font-medium text-slate-500">Mentor:</span>{' '}
                     {student.mentor}
@@ -217,18 +243,24 @@ export default function StudentsPage({ globalSearch = '' }) {
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setActiveStudentId(student.id)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                    isCurrent
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
-                  }`}
-                >
-                  <UserCheck className="h-3 w-3" />
-                  {isCurrent ? 'Active Profile' : 'Set Active'}
-                </button>
+                {activeRole === 'admin' ? (
+                  <button
+                    type="button"
+                    onClick={() => setActiveStudentId(student.id)}
+                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                      isCurrent
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                    }`}
+                  >
+                    <UserCheck className="h-3 w-3" />
+                    {isCurrent ? 'Active Preview' : 'Preview'}
+                  </button>
+                ) : (
+                  <span className="font-mono text-[11px] text-slate-400">
+                    {student.id}
+                  </span>
+                )}
               </div>
             </div>
           );
@@ -296,7 +328,7 @@ export default function StudentsPage({ globalSearch = '' }) {
                     onChange={(e) => setForm({ ...form, department: e.target.value })}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   >
-                    {DEPARTMENTS.filter((d) => d !== 'All').map((d) => (
+                    {CAMPUS_DEPARTMENTS.map((d) => (
                       <option key={d} value={d}>
                         {d}
                       </option>

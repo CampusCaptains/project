@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Clock, Mail, MapPin, Phone, Plus, Trash2, X } from 'lucide-react';
-import { useCampus } from '../context/CampusContext';
+import { CAMPUS_DEPARTMENTS, departmentsMatch, useCampus } from '../context/CampusContext';
 
-const DEPARTMENTS = ['All', 'Computer Science', 'Information Technology', 'Electronics & Comm.'];
+const DEPARTMENTS = ['All', ...CAMPUS_DEPARTMENTS];
 
 export default function FacultyPage({ globalSearch = '' }) {
   const { data, activeRole, addFaculty, deleteFaculty } = useCampus();
@@ -27,7 +27,7 @@ export default function FacultyPage({ globalSearch = '' }) {
   const filteredFaculty = useMemo(() => {
     return data.faculty.filter((member) => {
       const matchesDept =
-        departmentFilter === 'All' || member.department === departmentFilter;
+        departmentFilter === 'All' || departmentsMatch(member.department, departmentFilter);
       const matchesQuery =
         !query ||
         member.name.toLowerCase().includes(query) ||
@@ -144,15 +144,33 @@ export default function FacultyPage({ globalSearch = '' }) {
                 )}
               </div>
 
-              <div className="mt-4 flex flex-wrap gap-1.5">
-                {member.subjects.map((sub) => (
-                  <span
-                    key={sub}
-                    className="rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700"
-                  >
-                    {sub}
-                  </span>
-                ))}
+              <div className="mt-4 space-y-1.5">
+                {member.assignedSubjects?.length ? (
+                  member.assignedSubjects.map((asg, idx) => (
+                    <div
+                      key={`${asg.subjectCode}-${idx}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-indigo-50/70 px-2.5 py-1.5 text-[11px]"
+                    >
+                      <span className="font-semibold text-indigo-800">
+                        {asg.subjectCode} • {asg.subjectName}
+                      </span>
+                      <span className="text-indigo-600">
+                        {asg.day} {asg.time} ({asg.room})
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {(member.subjects || []).map((sub) => (
+                      <span
+                        key={sub}
+                        className="rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700"
+                      >
+                        {sub}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="mt-4 space-y-2 text-xs text-slate-600">

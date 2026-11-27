@@ -2,15 +2,16 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const dotenv = require('dotenv');
+const path = require('path');
 
-dotenv.config();
+dotenv.config({ path: path.join(__dirname, '.env') });
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_URI;
 
 app.use(cors());
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '10mb' }));
 
 // ---------------- MONGOOSE SCHEMAS & MODELS ----------------
 
@@ -30,6 +31,7 @@ const userSchema = new mongoose.Schema(
     status: { type: String, enum: ['Approved', 'Pending', 'Rejected'], default: 'Pending' },
     isMainAdmin: { type: Boolean, default: false },
     linkedStudentId: { type: String },
+    linkedFacultyId: { type: String },
     department: { type: String, default: 'Computer Science' },
     createdAt: { type: String },
   },
@@ -65,6 +67,7 @@ const studentSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     roll: { type: String, required: true, trim: true },
     department: { type: String, default: 'Computer Science' },
+    courseSemester: { type: String, default: 'B.Tech CS - Sem 5' },
     semester: { type: Number, default: 5 },
     section: { type: String, default: 'A' },
     email: { type: String, default: '', lowercase: true, trim: true },
@@ -72,9 +75,25 @@ const studentSchema = new mongoose.Schema(
     cgpa: { type: Number, default: 8.0 },
     mentor: { type: String, default: '' },
     hostel: { type: String, default: '' },
+    totalFee: { type: Number, default: 68500 },
+    paidAmount: { type: Number, default: 0 },
+    feeStatus: { type: String, enum: ['Paid', 'Partial', 'Pending'], default: 'Pending' },
     attendance: { type: [studentAttendanceSubSchema], default: [] },
   },
   { versionKey: false, toJSON: { transform: cleanJsonTransform } }
+);
+
+const assignedSubjectSubSchema = new mongoose.Schema(
+  {
+    subjectName: { type: String, required: true },
+    subjectCode: { type: String, required: true },
+    targetCourse: { type: String, default: '' },
+    targetDepartment: { type: String, default: '' },
+    day: { type: String, default: 'Monday' },
+    time: { type: String, default: '10:00 AM - 11:00 AM' },
+    room: { type: String, default: 'LH-301' },
+  },
+  { _id: false }
 );
 
 const facultySchema = new mongoose.Schema(
@@ -84,6 +103,7 @@ const facultySchema = new mongoose.Schema(
     designation: { type: String, default: 'Assistant Professor' },
     department: { type: String, default: 'Computer Science' },
     subjects: { type: [String], default: [] },
+    assignedSubjects: { type: [assignedSubjectSubSchema], default: [] },
     officeHours: { type: String, default: '' },
     cabin: { type: String, default: '' },
     email: { type: String, default: '', lowercase: true, trim: true },
@@ -102,9 +122,31 @@ const timetableSlotSchema = new mongoose.Schema(
     subject: { type: String, required: true },
     room: { type: String, default: '' },
     faculty: { type: String, default: '' },
+    facultyId: { type: String, default: '' },
+    department: { type: String, default: 'Computer Science' },
+    targetCourse: { type: String, default: '' },
     type: { type: String, default: 'Lecture' },
   },
   { versionKey: false, toJSON: { transform: cleanJsonTransform } }
+);
+
+const assignmentSubmissionSubSchema = new mongoose.Schema(
+  {
+    studentId: { type: String, required: true },
+    studentName: { type: String, required: true },
+    studentEmail: { type: String, default: '' },
+    studentRoll: { type: String, default: '' },
+    department: { type: String, default: '' },
+    submittedAt: { type: String, default: '' },
+    submissionNote: { type: String, default: '' },
+    fileName: { type: String, default: '' },
+    fileType: { type: String, default: '' },
+    fileData: { type: String, default: '' },
+    status: { type: String, enum: ['Submitted', 'Graded'], default: 'Submitted' },
+    marks: { type: Number, default: null },
+    feedback: { type: String, default: '' },
+  },
+  { _id: false }
 );
 
 const assignmentSchema = new mongoose.Schema(
@@ -113,13 +155,21 @@ const assignmentSchema = new mongoose.Schema(
     title: { type: String, required: true },
     subject: { type: String, required: true },
     code: { type: String, default: '' },
+    subjectCode: { type: String, default: '' },
+    department: { type: String, default: 'Computer Science' },
     dueDate: { type: String, default: '' },
     status: { type: String, enum: ['Pending', 'Submitted', 'Graded'], default: 'Pending' },
     marks: { type: Number, default: null },
     maxMarks: { type: Number, default: 25 },
     faculty: { type: String, default: '' },
+    createdBy: { type: String, default: '' },
+    createdById: { type: String, default: '' },
     description: { type: String, default: '' },
+    fileName: { type: String, default: '' },
+    fileType: { type: String, default: '' },
+    fileData: { type: String, default: '' },
     submittedAt: { type: String },
+    submissions: { type: [assignmentSubmissionSubSchema], default: [] },
   },
   { versionKey: false, toJSON: { transform: cleanJsonTransform } }
 );
@@ -129,11 +179,17 @@ const studyMaterialSchema = new mongoose.Schema(
     id: { type: String, required: true, unique: true, index: true },
     subject: { type: String, required: true },
     code: { type: String, default: '' },
+    department: { type: String, default: 'Computer Science' },
+    category: { type: String, default: 'Unit Notes' },
     unit: { type: String, required: true },
     uploadedBy: { type: String, default: '' },
+    uploadedById: { type: String, default: '' },
     updatedAt: { type: String, default: '' },
-    type: { type: String, default: 'Lecture Notes' },
+    type: { type: String, default: 'Unit Notes' },
     content: { type: String, default: '' },
+    fileName: { type: String, default: '' },
+    fileType: { type: String, default: '' },
+    fileData: { type: String, default: '' },
   },
   { versionKey: false, toJSON: { transform: cleanJsonTransform } }
 );
@@ -239,6 +295,105 @@ const DEFAULT_ATTENDANCE_TEMPLATE = [
   { code: 'CS504', subject: 'Computer Networks', attended: 27, total: 35, percentage: 77, weakUnit: null, faculty: 'Prof. Vikramaditya Nair' },
 ];
 
+const DEPARTMENT_SUBJECT_DEFAULTS = {
+  'Computer Science': [
+    { code: 'CS501', subject: 'Data Structures & Algorithms', faculty: 'Dr. Meera Krishnan' },
+    { code: 'CS502', subject: 'Operating Systems', faculty: 'Prof. Rajesh Mehta' },
+    { code: 'CS505', subject: 'Software Engineering', faculty: 'Dr. Meera Krishnan' },
+  ],
+  'Information Technology': [
+    { code: 'IT401', subject: 'Web Technologies & Cloud', faculty: 'IT Faculty' },
+    { code: 'CS503', subject: 'Database Management Systems', faculty: 'Dr. Ananya Deshmukh' },
+    { code: 'IT402', subject: 'Information Security', faculty: 'IT Faculty' },
+  ],
+  'Electronics & Comm.': [
+    { code: 'EC501', subject: 'Digital Signal Processing', faculty: 'Prof. Vikramaditya Nair' },
+    { code: 'CS504', subject: 'Computer Networks', faculty: 'Prof. Vikramaditya Nair' },
+    { code: 'EC502', subject: 'Embedded IoT Systems', faculty: 'Prof. Vikramaditya Nair' },
+  ],
+  'Mechanical Engineering': [
+    { code: 'ME501', subject: 'Thermodynamics & Heat Transfer', faculty: 'Mechanical Faculty' },
+    { code: 'ME502', subject: 'CAD/CAM & Robotics', faculty: 'Mechanical Faculty' },
+    { code: 'ME503', subject: 'Fluid Mechanics', faculty: 'Mechanical Faculty' },
+  ],
+};
+
+function parseSemesterNumber(courseSemester, fallback = 5) {
+  const match = String(courseSemester || '').match(/sem(?:ester)?\s*[-:]?\s*(\d+)/i);
+  if (match && match[1]) {
+    const parsed = Number(match[1]);
+    if (parsed >= 1 && parsed <= 8) return parsed;
+  }
+  return fallback;
+}
+
+function getDeptCodePrefix(department) {
+  const d = String(department || '').toLowerCase();
+  if (d.includes('information')) return 'IT';
+  if (d.includes('electron')) return 'EC';
+  if (d.includes('mechan')) return 'ME';
+  return 'CS';
+}
+
+async function buildDepartmentAttendance(department) {
+  const deptLower = String(department || 'Computer Science').trim().toLowerCase();
+  const [faculties, slots] = await Promise.all([Faculty.find(), TimetableSlot.find()]);
+
+  const subjectMap = new Map();
+
+  for (const fac of faculties) {
+    for (const asg of fac.assignedSubjects || []) {
+      const targetDept = String(asg.targetDepartment || fac.department || '').trim().toLowerCase();
+      if (targetDept === deptLower && asg.subjectCode && asg.subjectName) {
+        if (!subjectMap.has(asg.subjectCode)) {
+          subjectMap.set(asg.subjectCode, {
+            code: asg.subjectCode,
+            subject: asg.subjectName,
+            attended: 0,
+            total: 0,
+            percentage: 100,
+            weakUnit: null,
+            faculty: fac.name || '',
+          });
+        }
+      }
+    }
+  }
+
+  for (const slot of slots) {
+    if (String(slot.department || '').trim().toLowerCase() === deptLower && slot.code && slot.subject) {
+      if (!subjectMap.has(slot.code)) {
+        subjectMap.set(slot.code, {
+          code: slot.code,
+          subject: slot.subject,
+          attended: 0,
+          total: 0,
+          percentage: 100,
+          weakUnit: null,
+          faculty: slot.faculty || '',
+        });
+      }
+    }
+  }
+
+  if (subjectMap.size > 0) {
+    return Array.from(subjectMap.values());
+  }
+
+  const defaults =
+    DEPARTMENT_SUBJECT_DEFAULTS[department] ||
+    DEPARTMENT_SUBJECT_DEFAULTS['Computer Science'];
+  return defaults.map((d) => ({
+    code: d.code,
+    subject: d.subject,
+    attended: 0,
+    total: 0,
+    percentage: 100,
+    weakUnit: null,
+    faculty: d.faculty,
+  }));
+}
+
 function getInitialSeedData() {
   return {
     users: [
@@ -269,6 +424,7 @@ function getInitialSeedData() {
         password: 'Faculty@123',
         role: 'Faculty',
         status: 'Approved',
+        linkedFacultyId: 'FAC-201',
         department: 'Computer Science',
       },
     ],
@@ -278,6 +434,7 @@ function getInitialSeedData() {
         name: 'Aarav Sharma',
         roll: 'CS202401',
         department: 'Computer Science',
+        courseSemester: 'B.Tech CS - Sem 5',
         semester: 5,
         section: 'A',
         email: 'aarav@campus.edu',
@@ -285,6 +442,9 @@ function getInitialSeedData() {
         cgpa: 8.64,
         mentor: 'Dr. Meera Krishnan',
         hostel: 'Aryabhatta Block - Room 304',
+        totalFee: 105800,
+        paidAmount: 100500,
+        feeStatus: 'Partial',
         attendance: [
           { code: 'CS501', subject: 'Data Structures & Algorithms', attended: 27, total: 40, percentage: 68, weakUnit: 'Unit 3: Trees, AVL & Graph Traversals', faculty: 'Dr. Meera Krishnan' },
           { code: 'CS502', subject: 'Operating Systems', attended: 34, total: 40, percentage: 85, weakUnit: null, faculty: 'Prof. Rajesh Verma' },
@@ -376,11 +536,63 @@ function getInitialSeedData() {
     ],
     faculty: [
       {
+        id: 'FAC-201',
+        name: 'Prof. Rajesh Mehta',
+        designation: 'Associate Professor',
+        department: 'Computer Science',
+        subjects: ['Operating Systems', 'Data Structures & Algorithms'],
+        assignedSubjects: [
+          {
+            subjectName: 'Operating Systems',
+            subjectCode: 'CS502',
+            targetCourse: 'B.Tech CS - Sem 5',
+            targetDepartment: 'Computer Science',
+            day: 'Monday',
+            time: '10:15 AM - 11:15 AM',
+            room: 'LH-301',
+          },
+          {
+            subjectName: 'Data Structures & Algorithms',
+            subjectCode: 'CS501',
+            targetCourse: 'B.Tech CS - Sem 5',
+            targetDepartment: 'Computer Science',
+            day: 'Monday',
+            time: '09:00 AM - 10:00 AM',
+            room: 'LH-301',
+          },
+        ],
+        officeHours: 'Tue & Thu, 11:30 AM – 1:00 PM',
+        cabin: 'Academic Block A - Cabin 208',
+        email: 'rajesh@campus.edu',
+        phone: '+91 98112 30405',
+        experienceYears: 11,
+      },
+      {
         id: 'FAC-001',
         name: 'Dr. Meera Krishnan',
         designation: 'Professor & HOD',
         department: 'Computer Science',
         subjects: ['Data Structures & Algorithms', 'Software Engineering'],
+        assignedSubjects: [
+          {
+            subjectName: 'Data Structures & Algorithms',
+            subjectCode: 'CS501',
+            targetCourse: 'B.Tech CS - Sem 5',
+            targetDepartment: 'Computer Science',
+            day: 'Monday',
+            time: '09:00 AM - 10:00 AM',
+            room: 'LH-301',
+          },
+          {
+            subjectName: 'Software Engineering',
+            subjectCode: 'CS505',
+            targetCourse: 'B.Tech CS - Sem 5',
+            targetDepartment: 'Computer Science',
+            day: 'Tuesday',
+            time: '02:00 PM - 03:00 PM',
+            room: 'LH-204',
+          },
+        ],
         officeHours: 'Mon & Wed, 2:30 PM – 4:00 PM',
         cabin: 'Academic Block A - Cabin 204',
         email: 'meera.krishnan@smartcampus.edu.in',
@@ -393,6 +605,17 @@ function getInitialSeedData() {
         designation: 'Associate Professor',
         department: 'Computer Science',
         subjects: ['Operating Systems', 'System Programming'],
+        assignedSubjects: [
+          {
+            subjectName: 'Operating Systems',
+            subjectCode: 'CS502',
+            targetCourse: 'B.Tech CS - Sem 5',
+            targetDepartment: 'Computer Science',
+            day: 'Thursday',
+            time: '10:15 AM - 11:15 AM',
+            room: 'LH-301',
+          },
+        ],
         officeHours: 'Tue & Thu, 11:30 AM – 1:00 PM',
         cabin: 'Academic Block A - Cabin 209',
         email: 'rajesh.verma@smartcampus.edu.in',
@@ -405,6 +628,17 @@ function getInitialSeedData() {
         designation: 'Associate Professor',
         department: 'Information Technology',
         subjects: ['Database Management Systems', 'Data Warehousing'],
+        assignedSubjects: [
+          {
+            subjectName: 'Database Management Systems',
+            subjectCode: 'CS503',
+            targetCourse: 'B.Tech IT - Sem 5',
+            targetDepartment: 'Information Technology',
+            day: 'Tuesday',
+            time: '09:00 AM - 10:00 AM',
+            room: 'LH-302',
+          },
+        ],
         officeHours: 'Wed & Fri, 3:00 PM – 4:30 PM',
         cabin: 'Tech Park Block B - Cabin 102',
         email: 'ananya.deshmukh@smartcampus.edu.in',
@@ -417,6 +651,17 @@ function getInitialSeedData() {
         designation: 'Assistant Professor',
         department: 'Electronics & Comm.',
         subjects: ['Computer Networks', 'Embedded IoT Systems'],
+        assignedSubjects: [
+          {
+            subjectName: 'Computer Networks',
+            subjectCode: 'CS504',
+            targetCourse: 'B.Tech EC - Sem 5',
+            targetDepartment: 'Electronics & Comm.',
+            day: 'Tuesday',
+            time: '10:15 AM - 11:15 AM',
+            room: 'LH-301',
+          },
+        ],
         officeHours: 'Mon & Thu, 4:00 PM – 5:15 PM',
         cabin: 'Academic Block C - Cabin 311',
         email: 'vikram.nair@smartcampus.edu.in',
@@ -425,21 +670,21 @@ function getInitialSeedData() {
       },
     ],
     timetable: [
-      { id: 'TT-01', day: 'Monday', time: '09:00 AM - 10:00 AM', code: 'CS501', subject: 'Data Structures & Algorithms', room: 'LH-301', faculty: 'Dr. Meera Krishnan', type: 'Lecture' },
-      { id: 'TT-02', day: 'Monday', time: '10:15 AM - 11:15 AM', code: 'CS502', subject: 'Operating Systems', room: 'LH-301', faculty: 'Prof. Rajesh Verma', type: 'Lecture' },
-      { id: 'TT-03', day: 'Monday', time: '11:30 AM - 01:30 PM', code: 'CS501L', subject: 'DSA & Trees Lab', room: 'Lab-2 (CS Block)', faculty: 'Dr. Meera Krishnan', type: 'Lab' },
-      { id: 'TT-04', day: 'Tuesday', time: '09:00 AM - 10:00 AM', code: 'CS503', subject: 'Database Management Systems', room: 'LH-302', faculty: 'Dr. Ananya Deshmukh', type: 'Lecture' },
-      { id: 'TT-05', day: 'Tuesday', time: '10:15 AM - 11:15 AM', code: 'CS504', subject: 'Computer Networks', room: 'LH-301', faculty: 'Prof. Vikramaditya Nair', type: 'Lecture' },
-      { id: 'TT-06', day: 'Tuesday', time: '02:00 PM - 03:00 PM', code: 'CS505', subject: 'Software Engineering', room: 'LH-204', faculty: 'Dr. Meera Krishnan', type: 'Lecture' },
-      { id: 'TT-07', day: 'Wednesday', time: '09:00 AM - 10:00 AM', code: 'CS501', subject: 'Data Structures & Algorithms', room: 'LH-301', faculty: 'Dr. Meera Krishnan', type: 'Lecture' },
-      { id: 'TT-08', day: 'Wednesday', time: '10:15 AM - 11:15 AM', code: 'CS503', subject: 'Database Management Systems', room: 'LH-302', faculty: 'Dr. Ananya Deshmukh', type: 'Lecture' },
-      { id: 'TT-09', day: 'Wednesday', time: '01:30 PM - 03:30 PM', code: 'CS502L', subject: 'OS Kernel & Shell Lab', room: 'Lab-4 (Systems)', faculty: 'Prof. Rajesh Verma', type: 'Lab' },
-      { id: 'TT-10', day: 'Thursday', time: '09:00 AM - 10:00 AM', code: 'CS504', subject: 'Computer Networks', room: 'LH-301', faculty: 'Prof. Vikramaditya Nair', type: 'Lecture' },
-      { id: 'TT-11', day: 'Thursday', time: '10:15 AM - 11:15 AM', code: 'CS502', subject: 'Operating Systems', room: 'LH-301', faculty: 'Prof. Rajesh Verma', type: 'Lecture' },
-      { id: 'TT-12', day: 'Thursday', time: '11:30 AM - 12:30 PM', code: 'CS505', subject: 'Software Engineering', room: 'LH-204', faculty: 'Dr. Meera Krishnan', type: 'Tutorial' },
-      { id: 'TT-13', day: 'Friday', time: '09:00 AM - 10:00 AM', code: 'CS501', subject: 'Data Structures & Algorithms', room: 'LH-301', faculty: 'Dr. Meera Krishnan', type: 'Lecture' },
-      { id: 'TT-14', day: 'Friday', time: '10:15 AM - 12:15 PM', code: 'CS503L', subject: 'SQL & DBMS Lab', room: 'Lab-1 (Tech Park)', faculty: 'Dr. Ananya Deshmukh', type: 'Lab' },
-      { id: 'TT-15', day: 'Saturday', time: '09:30 AM - 11:00 AM', code: 'PLC500', subject: 'Placement Aptitude & Coding Prep', room: 'Auditorium Seminar-B', faculty: 'Training & Placement Cell', type: 'Workshop' },
+      { id: 'TT-01', day: 'Monday', time: '09:00 AM - 10:00 AM', code: 'CS501', subject: 'Data Structures & Algorithms', room: 'LH-301', faculty: 'Dr. Meera Krishnan', department: 'Computer Science', type: 'Lecture' },
+      { id: 'TT-02', day: 'Monday', time: '10:15 AM - 11:15 AM', code: 'CS502', subject: 'Operating Systems', room: 'LH-301', faculty: 'Prof. Rajesh Mehta', department: 'Computer Science', type: 'Lecture' },
+      { id: 'TT-03', day: 'Monday', time: '11:30 AM - 01:30 PM', code: 'CS501L', subject: 'DSA & Trees Lab', room: 'Lab-2 (CS Block)', faculty: 'Dr. Meera Krishnan', department: 'Computer Science', type: 'Lab' },
+      { id: 'TT-04', day: 'Tuesday', time: '09:00 AM - 10:00 AM', code: 'CS503', subject: 'Database Management Systems', room: 'LH-302', faculty: 'Dr. Ananya Deshmukh', department: 'Information Technology', type: 'Lecture' },
+      { id: 'TT-05', day: 'Tuesday', time: '10:15 AM - 11:15 AM', code: 'CS504', subject: 'Computer Networks', room: 'LH-301', faculty: 'Prof. Vikramaditya Nair', department: 'Electronics & Comm.', type: 'Lecture' },
+      { id: 'TT-06', day: 'Tuesday', time: '02:00 PM - 03:00 PM', code: 'CS505', subject: 'Software Engineering', room: 'LH-204', faculty: 'Dr. Meera Krishnan', department: 'Computer Science', type: 'Lecture' },
+      { id: 'TT-07', day: 'Wednesday', time: '09:00 AM - 10:00 AM', code: 'CS501', subject: 'Data Structures & Algorithms', room: 'LH-301', faculty: 'Dr. Meera Krishnan', department: 'Computer Science', type: 'Lecture' },
+      { id: 'TT-08', day: 'Wednesday', time: '10:15 AM - 11:15 AM', code: 'CS503', subject: 'Database Management Systems', room: 'LH-302', faculty: 'Dr. Ananya Deshmukh', department: 'Information Technology', type: 'Lecture' },
+      { id: 'TT-09', day: 'Wednesday', time: '01:30 PM - 03:30 PM', code: 'CS502L', subject: 'OS Kernel & Shell Lab', room: 'Lab-4 (Systems)', faculty: 'Prof. Rajesh Mehta', department: 'Computer Science', type: 'Lab' },
+      { id: 'TT-10', day: 'Thursday', time: '09:00 AM - 10:00 AM', code: 'CS504', subject: 'Computer Networks', room: 'LH-301', faculty: 'Prof. Vikramaditya Nair', department: 'Electronics & Comm.', type: 'Lecture' },
+      { id: 'TT-11', day: 'Thursday', time: '10:15 AM - 11:15 AM', code: 'CS502', subject: 'Operating Systems', room: 'LH-301', faculty: 'Prof. Rajesh Verma', department: 'Computer Science', type: 'Lecture' },
+      { id: 'TT-12', day: 'Thursday', time: '11:30 AM - 12:30 PM', code: 'CS505', subject: 'Software Engineering', room: 'LH-204', faculty: 'Dr. Meera Krishnan', department: 'Computer Science', type: 'Tutorial' },
+      { id: 'TT-13', day: 'Friday', time: '09:00 AM - 10:00 AM', code: 'CS501', subject: 'Data Structures & Algorithms', room: 'LH-301', faculty: 'Dr. Meera Krishnan', department: 'Computer Science', type: 'Lecture' },
+      { id: 'TT-14', day: 'Friday', time: '10:15 AM - 12:15 PM', code: 'CS503L', subject: 'SQL & DBMS Lab', room: 'Lab-1 (Tech Park)', faculty: 'Dr. Ananya Deshmukh', department: 'Information Technology', type: 'Lab' },
+      { id: 'TT-15', day: 'Saturday', time: '09:30 AM - 11:00 AM', code: 'PLC500', subject: 'Placement Aptitude & Coding Prep', room: 'Auditorium Seminar-B', faculty: 'Training & Placement Cell', department: 'Computer Science', type: 'Workshop' },
     ],
     assignments: [
       {
@@ -447,60 +692,134 @@ function getInitialSeedData() {
         title: 'AVL Tree Rotations & Dijkstra Shortest Path Implementation',
         subject: 'Data Structures & Algorithms',
         code: 'CS501',
+        subjectCode: 'CS501',
+        department: 'Computer Science',
         dueDate: '2026-11-30',
         status: 'Pending',
         marks: null,
         maxMarks: 25,
-        faculty: 'Dr. Meera Krishnan',
+        faculty: 'Prof. Rajesh Mehta',
+        createdBy: 'Prof. Rajesh Mehta',
+        createdById: 'FAC-201',
         description: 'Implement self-balancing AVL insert/delete and Dijkstra using min-heap in C++/Java with time complexity analysis.',
+        submissions: [
+          {
+            studentId: 'STU-002',
+            studentName: 'Diya Patel',
+            studentEmail: 'diya.patel@smartcampus.edu.in',
+            studentRoll: 'CS202402',
+            department: 'Computer Science',
+            submittedAt: '2026-11-25',
+            submissionNote: 'Implemented AVL rotations and min-heap Dijkstra with O((V+E) log V) benchmarks.',
+            status: 'Submitted',
+            marks: null,
+            feedback: '',
+          },
+        ],
       },
       {
         id: 'ASG-02',
         title: 'Banker’s Algorithm & Deadlock Avoidance Simulator',
         subject: 'Operating Systems',
         code: 'CS502',
+        subjectCode: 'CS502',
+        department: 'Computer Science',
         dueDate: '2026-11-28',
         status: 'Submitted',
         marks: null,
         maxMarks: 20,
-        faculty: 'Prof. Rajesh Verma',
+        faculty: 'Prof. Rajesh Mehta',
+        createdBy: 'Prof. Rajesh Mehta',
+        createdById: 'FAC-201',
         description: 'Simulate safe-state detection and resource request handling for multi-process systems.',
+        submissions: [
+          {
+            studentId: 'STU-101',
+            studentName: 'Aarav Sharma',
+            studentEmail: 'aarav@campus.edu',
+            studentRoll: 'CS202401',
+            department: 'Computer Science',
+            submittedAt: '2026-11-26',
+            submissionNote: 'Attached simulation outputs for 5-process safe sequence and request denial case.',
+            status: 'Submitted',
+            marks: null,
+            feedback: '',
+          },
+        ],
       },
       {
         id: 'ASG-03',
         title: 'Library Schema Normalization up to BCNF & Indexing Report',
         subject: 'Database Management Systems',
         code: 'CS503',
+        subjectCode: 'CS503',
+        department: 'Computer Science',
         dueDate: '2026-11-18',
         status: 'Graded',
         marks: 18,
         maxMarks: 20,
         faculty: 'Dr. Ananya Deshmukh',
+        createdBy: 'Dr. Ananya Deshmukh',
         description: 'Convert ER diagram to relational tables, eliminate transitive dependencies, and benchmark B+ Tree indexes.',
+        submissions: [
+          {
+            studentId: 'STU-101',
+            studentName: 'Aarav Sharma',
+            studentEmail: 'aarav@campus.edu',
+            studentRoll: 'CS202401',
+            department: 'Computer Science',
+            submittedAt: '2026-11-17',
+            submissionNote: 'Completed BCNF decomposition and PostgreSQL EXPLAIN ANALYZE index comparison.',
+            status: 'Graded',
+            marks: 18,
+            feedback: 'Clear lossless decomposition proof; include one more composite index benchmark.',
+          },
+        ],
       },
       {
         id: 'ASG-04',
         title: 'Subnetting & OSPF Routing Table Packet Tracer Lab',
         subject: 'Computer Networks',
         code: 'CS504',
+        subjectCode: 'CS504',
+        department: 'Electronics & Comm.',
         dueDate: '2026-12-04',
         status: 'Pending',
         marks: null,
         maxMarks: 25,
         faculty: 'Prof. Vikramaditya Nair',
+        createdBy: 'Prof. Vikramaditya Nair',
         description: 'Design a 4-subnet campus topology using VLSM and verify OSPF convergence.',
+        submissions: [],
       },
       {
         id: 'ASG-05',
         title: 'SRS Document & Sprint Backlog for Smart Campus Portal',
         subject: 'Software Engineering',
         code: 'CS505',
+        subjectCode: 'CS505',
+        department: 'Computer Science',
         dueDate: '2026-11-12',
         status: 'Graded',
         marks: 23,
         maxMarks: 25,
         faculty: 'Dr. Meera Krishnan',
+        createdBy: 'Dr. Meera Krishnan',
         description: 'Prepare IEEE-830 SRS specification, DFD levels 0-2, and COCOMO effort estimation.',
+        submissions: [
+          {
+            studentId: 'STU-101',
+            studentName: 'Aarav Sharma',
+            studentEmail: 'aarav@campus.edu',
+            studentRoll: 'CS202401',
+            department: 'Computer Science',
+            submittedAt: '2026-11-11',
+            submissionNote: 'Submitted IEEE-830 SRS with Level-2 DFDs and COCOMO cost breakdown.',
+            status: 'Graded',
+            marks: 23,
+            feedback: 'Well-structured functional requirements and realistic sprint points.',
+          },
+        ],
       },
     ],
     studyMaterials: [
@@ -508,10 +827,12 @@ function getInitialSeedData() {
         id: 'MAT-01',
         subject: 'Data Structures & Algorithms',
         code: 'CS501',
+        department: 'Computer Science',
+        category: 'Unit Notes',
         unit: 'Unit 1 & Unit 2: Complexity, Stacks, Queues & Linked Lists',
         uploadedBy: 'Dr. Meera Krishnan',
         updatedAt: '2026-11-02',
-        type: 'Lecture Notes',
+        type: 'Unit Notes',
         content:
           'Unit 1 covers Asymptotic Notations (Big-O, Omega, Theta), Master Theorem for recurrence relations T(n) = aT(n/b) + f(n), and Space-Time trade-offs. Unit 2 covers Circular Queues, Priority Queues, Infix-to-Postfix conversion using Stacks, Doubly Linked Lists, and Skip Lists with O(log n) expected search.',
       },
@@ -519,10 +840,12 @@ function getInitialSeedData() {
         id: 'MAT-02',
         subject: 'Data Structures & Algorithms',
         code: 'CS501',
+        department: 'Computer Science',
+        category: 'Unit Notes',
         unit: 'Unit 3: Trees, AVL, B-Trees & Graph Algorithms (High Priority)',
         uploadedBy: 'Dr. Meera Krishnan',
         updatedAt: '2026-11-19',
-        type: 'Detailed Syllabus & Notes',
+        type: 'Unit Notes',
         content:
           'Binary Tree traversals (Inorder, Preorder, Postorder, Level-order). Binary Search Tree (BST) insertion, deletion (3 cases including inorder successor). AVL Trees: Balance Factor = height(left) - height(right) in {-1, 0, +1}; LL, RR, LR, RL rotations to restore O(log n) height. Red-Black Tree properties and B-Tree order-m disk indexing. Graphs: Adjacency List vs Matrix, BFS (shortest path unweighted, O(V+E)), DFS (cycle detection, topological sort using Kahn’s algorithm), Kruskal’s & Prim’s MST (Greedy + Union-Find with path compression), Dijkstra’s shortest path (non-negative weights, O((V+E) log V)), and Bellman-Ford for negative edge detection.',
       },
@@ -530,10 +853,12 @@ function getInitialSeedData() {
         id: 'MAT-03',
         subject: 'Data Structures & Algorithms',
         code: 'CS501',
+        department: 'Computer Science',
+        category: 'Question Bank',
         unit: 'Unit 4: Hashing, Heaps & Dynamic Programming',
         uploadedBy: 'Dr. Meera Krishnan',
         updatedAt: '2026-11-21',
-        type: 'Revision Guide',
+        type: 'Question Bank',
         content:
           'Hash functions (division, multiplication), collision resolution via Separate Chaining and Open Addressing (Linear Probing, Quadratic Probing, Double Hashing), load factor rehashing. Binary Min/Max Heaps and HeapSort O(n log n) in-place. Dynamic Programming fundamentals: Memoization vs Tabulation, 0/1 Knapsack, Longest Common Subsequence (LCS), and Matrix Chain Multiplication.',
       },
@@ -541,10 +866,13 @@ function getInitialSeedData() {
         id: 'MAT-04',
         subject: 'Operating Systems',
         code: 'CS502',
+        department: 'Computer Science',
+        category: 'Unit Notes',
         unit: 'Unit 1–4: Process Scheduling, Deadlocks, Memory & File Systems',
-        uploadedBy: 'Prof. Rajesh Verma',
+        uploadedBy: 'Prof. Rajesh Mehta',
+        uploadedById: 'FAC-201',
         updatedAt: '2026-11-16',
-        type: 'Complete Unit Notes',
+        type: 'Unit Notes',
         content:
           'Unit 1: OS Architecture, System Calls, Process States, PCB, Context Switching, POSIX Threads. Unit 2: CPU Scheduling (FCFS, SJF, SRTF, Round Robin with quantum q, Multilevel Feedback Queue), Critical Section problem, Semaphores (Wait/Signal), Producer-Consumer, Dining Philosophers, Deadlock Coffman Conditions & Banker’s Algorithm. Unit 3: Paging, Segmentation, TLB hit ratio calculations, Page Replacement (FIFO, Optimal, LRU, Clock), Belady’s Anomaly, Thrashing & Working Set model. Unit 4: Inode structures, Contiguous/Linked/Indexed allocation, Disk Scheduling (SCAN, C-SCAN, LOOK).',
       },
@@ -552,10 +880,12 @@ function getInitialSeedData() {
         id: 'MAT-05',
         subject: 'Database Management Systems',
         code: 'CS503',
+        department: 'Information Technology',
+        category: 'Unit Notes',
         unit: 'Unit 3: Normalization, Transactions & Concurrency Control',
         uploadedBy: 'Dr. Ananya Deshmukh',
         updatedAt: '2026-11-14',
-        type: 'Exam Prep Sheet',
+        type: 'Unit Notes',
         content:
           'Functional Dependencies, Armstrong’s Axioms, Canonical Cover, Lossless-join & Dependency-preserving decomposition. Normal Forms: 1NF, 2NF (no partial dependency), 3NF (no transitive dependency), BCNF (every determinant is a superkey). ACID Properties, Conflict Serializability via Precedence Graph, Two-Phase Locking (Strict 2PL), Timestamp Ordering, and ARIES Write-Ahead Logging.',
       },
@@ -1021,10 +1351,35 @@ app.post('/api/auth/users/:id/approve', requireDb, async (req, res) => {
       return res.status(404).json({ ok: false, message: 'User not found.' });
     }
 
-    let linkedStudentId = targetUser.linkedStudentId || targetUser.id;
+    const body = req.body || {};
+    const dept = (body.department || targetUser.department || 'Computer Science').trim();
+    targetUser.department = dept;
+
     let createdStudent = null;
+    let createdFaculty = null;
+    const createdTimetableSlots = [];
+    const createdFees = [];
 
     if (targetUser.role === 'Student') {
+      let linkedStudentId = targetUser.linkedStudentId || targetUser.id;
+      const courseSemester = (body.courseSemester || `B.Tech ${getDeptCodePrefix(dept)} - Sem 5`).trim();
+      const semester = parseSemesterNumber(courseSemester, 5);
+      const totalFee = Math.max(0, Number(body.totalFee ?? 68500) || 0);
+      const rawPaid = Math.max(0, Number(body.paidAmount ?? 0) || 0);
+      const paidAmount = Math.min(totalFee, rawPaid);
+      const feeStatus =
+        body.feeStatus && ['Paid', 'Partial', 'Pending'].includes(body.feeStatus)
+          ? body.feeStatus
+          : paidAmount >= totalFee && totalFee > 0
+          ? 'Paid'
+          : paidAmount > 0
+          ? 'Partial'
+          : 'Pending';
+
+      const studentCount = await Student.countDocuments();
+      const defaultRoll = `${getDeptCodePrefix(dept)}2026${String(studentCount + 11).padStart(2, '0')}`;
+      const roll = (body.roll || defaultRoll).trim();
+
       const existingStudent = await Student.findOne({
         $or: [
           { id: linkedStudentId },
@@ -1032,36 +1387,216 @@ app.post('/api/auth/users/:id/approve', requireDb, async (req, res) => {
         ],
       });
 
+      const deptAttendance = await buildDepartmentAttendance(dept);
+
       if (!existingStudent) {
-        const studentCount = await Student.countDocuments();
-        const newRoll = `CS2026${String(studentCount + 11).padStart(2, '0')}`;
         createdStudent = await Student.create({
           id: linkedStudentId,
           name: targetUser.name,
-          roll: newRoll,
-          department: targetUser.department || 'Computer Science',
-          semester: 5,
+          roll,
+          department: dept,
+          courseSemester,
+          semester,
           section: 'A',
           email: targetUser.email,
           phone: '+91 98000 00000',
           cgpa: 8.2,
-          mentor: 'Dr. Meera Krishnan',
+          mentor: 'Department Faculty Advisor',
           hostel: 'Day Scholar',
-          attendance: DEFAULT_ATTENDANCE_TEMPLATE,
+          totalFee,
+          paidAmount,
+          feeStatus,
+          attendance: deptAttendance,
         });
       } else {
         linkedStudentId = existingStudent.id;
+        existingStudent.department = dept;
+        existingStudent.courseSemester = courseSemester;
+        existingStudent.semester = semester;
+        existingStudent.roll = roll || existingStudent.roll;
+        existingStudent.totalFee = totalFee;
+        existingStudent.paidAmount = paidAmount;
+        existingStudent.feeStatus = feeStatus;
+        if (!existingStudent.attendance || existingStudent.attendance.length === 0) {
+          existingStudent.attendance = deptAttendance;
+        }
+        await existingStudent.save();
+        createdStudent = existingStudent;
       }
+
       targetUser.linkedStudentId = linkedStudentId;
+
+      const existingFeeCount = await FeeRecord.countDocuments({ studentId: linkedStudentId });
+      if (existingFeeCount === 0 && totalFee > 0) {
+        const today = new Date().toISOString().slice(0, 10);
+        const dueDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+
+        if (feeStatus === 'Paid' || paidAmount >= totalFee) {
+          const paidRec = await FeeRecord.create({
+            id: generateId('FEE'),
+            studentId: linkedStudentId,
+            title: `${courseSemester} — Semester Fee`,
+            category: 'Academic',
+            amount: totalFee,
+            dueDate: today,
+            paidDate: today,
+            status: 'Paid',
+            receiptNo: `RCPT-${Math.floor(10000 + Math.random() * 89999)}`,
+          });
+          createdFees.push(paidRec.toJSON());
+        } else if (paidAmount > 0) {
+          const paidPart = await FeeRecord.create({
+            id: generateId('FEE'),
+            studentId: linkedStudentId,
+            title: `${courseSemester} — Paid Installment`,
+            category: 'Academic',
+            amount: paidAmount,
+            dueDate: today,
+            paidDate: today,
+            status: 'Paid',
+            receiptNo: `RCPT-${Math.floor(10000 + Math.random() * 89999)}`,
+          });
+          const pendingPart = await FeeRecord.create({
+            id: generateId('FEE'),
+            studentId: linkedStudentId,
+            title: `${courseSemester} — Remaining Fee Balance`,
+            category: 'Academic',
+            amount: totalFee - paidAmount,
+            dueDate,
+            paidDate: null,
+            status: 'Pending',
+            receiptNo: null,
+          });
+          createdFees.push(paidPart.toJSON(), pendingPart.toJSON());
+        } else {
+          const pendingRec = await FeeRecord.create({
+            id: generateId('FEE'),
+            studentId: linkedStudentId,
+            title: `${courseSemester} — Semester Fee`,
+            category: 'Academic',
+            amount: totalFee,
+            dueDate,
+            paidDate: null,
+            status: 'Pending',
+            receiptNo: null,
+          });
+          createdFees.push(pendingRec.toJSON());
+        }
+      }
+    }
+
+    if (targetUser.role === 'Faculty') {
+      let linkedFacultyId = targetUser.linkedFacultyId || targetUser.id;
+      const designation = (body.designation || 'Assistant Professor').trim();
+      const rawAssigned = Array.isArray(body.assignedSubjects) ? body.assignedSubjects : [];
+      const assignedSubjects = rawAssigned
+        .filter((s) => s && (s.subjectName || s.subjectCode))
+        .map((s) => ({
+          subjectName: String(s.subjectName || s.subjectCode).trim(),
+          subjectCode: String(s.subjectCode || 'SUB101').trim().toUpperCase(),
+          targetCourse: String(s.targetCourse || `B.Tech ${getDeptCodePrefix(dept)}`).trim(),
+          targetDepartment: String(s.targetDepartment || dept).trim(),
+          day: String(s.day || 'Monday').trim(),
+          time: String(s.time || '10:00 AM - 11:00 AM').trim(),
+          room: String(s.room || 'LH-301').trim(),
+        }));
+
+      const subjectNames = Array.from(
+        new Set(assignedSubjects.map((s) => s.subjectName).filter(Boolean))
+      );
+
+      const existingFaculty = await Faculty.findOne({
+        $or: [
+          { id: linkedFacultyId },
+          { email: targetUser.email.toLowerCase() },
+        ],
+      });
+
+      if (!existingFaculty) {
+        createdFaculty = await Faculty.create({
+          id: linkedFacultyId,
+          name: targetUser.name,
+          designation,
+          department: dept,
+          subjects: subjectNames,
+          assignedSubjects,
+          officeHours: 'Mon & Wed, 3:00 PM – 4:30 PM',
+          cabin: `Academic Block - ${getDeptCodePrefix(dept)} Wing`,
+          email: targetUser.email,
+          phone: '+91 98000 00000',
+          experienceYears: 3,
+        });
+      } else {
+        linkedFacultyId = existingFaculty.id;
+        existingFaculty.department = dept;
+        existingFaculty.designation = designation;
+        existingFaculty.assignedSubjects = assignedSubjects;
+        existingFaculty.subjects = subjectNames;
+        await existingFaculty.save();
+        createdFaculty = existingFaculty;
+      }
+
+      targetUser.linkedFacultyId = linkedFacultyId;
+
+      // Auto-create TimetableSlots for each assigned subject
+      for (const slotSpec of assignedSubjects) {
+        const existingSlot = await TimetableSlot.findOne({
+          day: slotSpec.day,
+          time: slotSpec.time,
+          code: slotSpec.subjectCode,
+          facultyId: linkedFacultyId,
+        });
+        if (!existingSlot) {
+          const newSlot = await TimetableSlot.create({
+            id: generateId('TT'),
+            day: slotSpec.day,
+            time: slotSpec.time,
+            code: slotSpec.subjectCode,
+            subject: slotSpec.subjectName,
+            room: slotSpec.room,
+            faculty: targetUser.name,
+            facultyId: linkedFacultyId,
+            department: slotSpec.targetDepartment || dept,
+            targetCourse: slotSpec.targetCourse,
+            type: 'Lecture',
+          });
+          createdTimetableSlots.push(newSlot.toJSON());
+        }
+
+        // Ensure students in targetDepartment have this subject in their attendance list
+        const targetDept = slotSpec.targetDepartment || dept;
+        const deptStudents = await Student.find({ department: targetDept });
+        for (const st of deptStudents) {
+          const hasSubject = (st.attendance || []).some((a) => a.code === slotSpec.subjectCode);
+          if (!hasSubject) {
+            st.attendance.push({
+              code: slotSpec.subjectCode,
+              subject: slotSpec.subjectName,
+              attended: 0,
+              total: 0,
+              percentage: 100,
+              weakUnit: null,
+              faculty: targetUser.name,
+            });
+            await st.save();
+          }
+        }
+      }
     }
 
     targetUser.status = 'Approved';
     await targetUser.save();
 
+    const refreshedStudents = await Student.find();
+
     return res.json({
       ok: true,
       user: targetUser.toJSON(),
       student: createdStudent ? createdStudent.toJSON() : null,
+      faculty: createdFaculty ? createdFaculty.toJSON() : null,
+      timetableSlots: createdTimetableSlots,
+      fees: createdFees,
+      students: refreshedStudents,
     });
   } catch (err) {
     console.error('Approve user error:', err);
@@ -1127,21 +1662,39 @@ app.post('/api/attendance/bulk', requireDb, async (req, res) => {
       const mark = recordsByStudentId[student.id];
       if (!mark) continue;
       entries.push({ studentId: student.id, status: mark });
-      student.attendance = (student.attendance || []).map((item) => {
-        if (item.code !== subjectCode) return item;
-        const nextTotal = item.total + 1;
-        const nextAttended = mark === 'Present' ? item.attended + 1 : item.attended;
-        const nextPercentage = Math.round((nextAttended / nextTotal) * 100);
-        return {
-          code: item.code,
-          subject: item.subject,
-          attended: nextAttended,
-          total: nextTotal,
-          percentage: nextPercentage,
-          weakUnit: item.weakUnit,
-          faculty: item.faculty,
-        };
-      });
+      const existingIdx = (student.attendance || []).findIndex(
+        (item) => item.code === subjectCode
+      );
+      if (existingIdx >= 0) {
+        student.attendance = student.attendance.map((item) => {
+          if (item.code !== subjectCode) return item;
+          const nextTotal = item.total + 1;
+          const nextAttended = mark === 'Present' ? item.attended + 1 : item.attended;
+          const nextPercentage = Math.round((nextAttended / nextTotal) * 100);
+          return {
+            code: item.code,
+            subject: item.subject,
+            attended: nextAttended,
+            total: nextTotal,
+            percentage: nextPercentage,
+            weakUnit: item.weakUnit,
+            faculty: item.faculty,
+          };
+        });
+      } else {
+        student.attendance = [
+          ...(student.attendance || []),
+          {
+            code: subjectCode,
+            subject: subjectName || subjectCode,
+            attended: mark === 'Present' ? 1 : 0,
+            total: 1,
+            percentage: mark === 'Present' ? 100 : 0,
+            weakUnit: null,
+            faculty: markedBy || '',
+          },
+        ];
+      }
       await student.save();
     }
 
@@ -1166,6 +1719,135 @@ app.post('/api/attendance/bulk', requireDb, async (req, res) => {
   }
 });
 
+// ---------------- ASSIGNMENT SUBMISSION & GRADING ROUTES ----------------
+
+app.post('/api/assignments/:id/submit', requireDb, async (req, res) => {
+  try {
+    const assignment = await Assignment.findOne({ id: req.params.id });
+    if (!assignment) {
+      return res.status(404).json({ ok: false, message: 'Assignment not found.' });
+    }
+
+    const {
+      studentId,
+      studentName,
+      studentEmail = '',
+      studentRoll = '',
+      department = '',
+      submissionNote = '',
+      fileName = '',
+      fileType = '',
+      fileData = '',
+    } = req.body || {};
+
+    if (!studentId || !studentName) {
+      return res.status(400).json({ ok: false, message: 'studentId and studentName are required.' });
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    const submissions = Array.isArray(assignment.submissions) ? [...assignment.submissions] : [];
+    const existingIdx = submissions.findIndex((s) => s.studentId === studentId);
+
+    const nextEntry = {
+      studentId,
+      studentName,
+      studentEmail,
+      studentRoll,
+      department,
+      submittedAt: today,
+      submissionNote,
+      fileName,
+      fileType,
+      fileData,
+      status: 'Submitted',
+      marks: null,
+      feedback: '',
+    };
+
+    if (existingIdx >= 0) {
+      const prev = submissions[existingIdx];
+      submissions[existingIdx] = {
+        ...prev.toObject?.() || prev,
+        ...nextEntry,
+        status: prev.status === 'Graded' ? 'Graded' : 'Submitted',
+        marks: prev.status === 'Graded' ? prev.marks : null,
+        feedback: prev.status === 'Graded' ? prev.feedback : '',
+      };
+    } else {
+      submissions.push(nextEntry);
+    }
+
+    assignment.submissions = submissions;
+    await assignment.save();
+    return res.json({ ok: true, item: assignment.toJSON() });
+  } catch (err) {
+    console.error('Submit assignment error:', err);
+    return res.status(500).json({ ok: false, message: 'Failed to submit assignment.' });
+  }
+});
+
+app.post('/api/assignments/:id/grade', requireDb, async (req, res) => {
+  try {
+    const assignment = await Assignment.findOne({ id: req.params.id });
+    if (!assignment) {
+      return res.status(404).json({ ok: false, message: 'Assignment not found.' });
+    }
+
+    const {
+      studentId,
+      studentName = 'Student',
+      studentEmail = '',
+      studentRoll = '',
+      department = '',
+      marks,
+      feedback = '',
+    } = req.body || {};
+
+    if (!studentId) {
+      return res.status(400).json({ ok: false, message: 'studentId is required.' });
+    }
+
+    const maxMarks = Number(assignment.maxMarks) || 25;
+    const numericMarks = Math.min(maxMarks, Math.max(0, Number(marks) || 0));
+
+    const submissions = Array.isArray(assignment.submissions) ? [...assignment.submissions] : [];
+    const existingIdx = submissions.findIndex((s) => s.studentId === studentId);
+
+    if (existingIdx >= 0) {
+      const prev = submissions[existingIdx];
+      submissions[existingIdx] = {
+        ...(prev.toObject?.() || prev),
+        status: 'Graded',
+        marks: numericMarks,
+        feedback: String(feedback || ''),
+      };
+    } else {
+      submissions.push({
+        studentId,
+        studentName,
+        studentEmail,
+        studentRoll,
+        department,
+        submittedAt: new Date().toISOString().slice(0, 10),
+        submissionNote: 'Evaluated by Faculty',
+        fileName: '',
+        fileType: '',
+        fileData: '',
+        status: 'Graded',
+        marks: numericMarks,
+        feedback: String(feedback || ''),
+      });
+    }
+
+    assignment.submissions = submissions;
+    await assignment.save();
+    return res.json({ ok: true, item: assignment.toJSON() });
+  } catch (err) {
+    console.error('Grade assignment error:', err);
+    return res.status(500).json({ ok: false, message: 'Failed to save grade.' });
+  }
+});
+
 // ---------------- GENERIC MODULE CRUD ROUTES ----------------
 
 function registerCrudRoutes(basePath, Model, idPrefix) {
@@ -1186,7 +1868,7 @@ function registerCrudRoutes(basePath, Model, idPrefix) {
         id: req.body?.id || generateId(idPrefix),
       };
       if (Model === Student && (!Array.isArray(payload.attendance) || payload.attendance.length === 0)) {
-        payload.attendance = DEFAULT_ATTENDANCE_TEMPLATE;
+        payload.attendance = await buildDepartmentAttendance(payload.department);
       }
       const created = await Model.create(payload);
       res.status(201).json({ ok: true, item: created });

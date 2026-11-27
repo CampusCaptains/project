@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -14,7 +15,8 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
-import { useCampus } from '../context/CampusContext';
+import { departmentsMatch, useCampus } from '../context/CampusContext';
+import ApproveAccountModal from '../components/ApproveAccountModal';
 
 export default function Dashboard({ onNavigate, onOpenCopilot }) {
   const {
@@ -22,43 +24,74 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
     currentUser,
     activeRole,
     activeStudent,
+    currentFaculty,
+    facultyDepartments,
+    visibleStudents,
     pendingUsers,
-    approveUserAccount,
     rejectUserAccount,
   } = useCampus();
 
+  const [approvingUser, setApprovingUser] = useState(null);
+
   const studentAttendance = activeStudent?.attendance || [];
-  const overallAttendance = studentAttendance.length
+  const trackedAttendance = studentAttendance.filter((s) => (s.total || 0) > 0);
+  const overallAttendance = trackedAttendance.length
     ? Math.round(
-        studentAttendance.reduce((acc, s) => acc + s.percentage, 0) /
-          studentAttendance.length
+        trackedAttendance.reduce((acc, s) => acc + s.percentage, 0) /
+          trackedAttendance.length
       )
+    : studentAttendance.length
+    ? 100
     : 0;
-  const lowAttendance = studentAttendance.filter((s) => s.percentage < 75);
-  const pendingAssignments = data.assignments.filter((a) => a.status === 'Pending');
-  const pendingFeesTotal = data.fees
+  const lowAttendance = trackedAttendance.filter((s) => s.percentage < 75);
+
+  const studentAssignments = (data.assignments || []).filter(
+    (a) => !a.department || departmentsMatch(a.department, activeStudent?.department)
+  );
+  const pendingAssignments = studentAssignments.filter((a) => {
+    const sub = (a.submissions || []).find((s) => s.studentId === activeStudent?.id);
+    return !sub;
+  });
+
+  const studentFees = (data.fees || []).filter((f) => f.studentId === activeStudent?.id);
+  const pendingFeesTotal = (activeRole === 'student' ? studentFees : data.fees)
     .filter((f) => f.status === 'Pending')
-    .reduce((sum, f) => sum + f.amount, 0);
+    .reduce((sum, f) => sum + Number(f.amount || 0), 0);
 
   const openComplaints = data.complaints.filter((c) => c.status !== 'Resolved');
+
+  const facultyTimetable = (data.timetable || []).filter(
+    (slot) =>
+      slot.facultyId === currentFaculty?.id ||
+      slot.faculty === currentUser?.name ||
+      facultyDepartments.some((d) => departmentsMatch(slot.department, d))
+  );
+
+  const facultyMaterials = (data.studyMaterials || []).filter(
+    (m) =>
+      facultyDepartments.some((d) => departmentsMatch(m.department, d)) ||
+      m.uploadedBy === currentUser?.name
+  );
 
   const kpis =
     activeRole === 'student'
       ? [
           {
             label: 'Overall Attendance',
-            value: `${overallAttendance}%`,
-            sub: lowAttendance.length
-              ? `${lowAttendance.length} subject below 75%`
-              : 'All subjects above 75%',
+            value: trackedAttendance.length ? `${overallAttendance}%` : 'N/A',
+            sub: trackedAttendance.length
+              ? lowAttendance.length
+                ? `${lowAttendance.length} subject below 75%`
+                : 'All subjects above 75%'
+              : 'No sessions recorded yet',
             icon: CheckCircle2,
             tone: lowAttendance.length ? 'amber' : 'emerald',
             target: 'attendance',
           },
           {
             label: 'Current CGPA',
-            value: activeStudent?.cgpa?.toFixed(2) || '8.64',
-            sub: `Sem ${activeStudent?.semester || 5} • ${activeStudent?.roll || 'CS202401'}`,
+            value: activeStudent?.cgpa?.toFixed(2) || '8.20',
+            sub: `${activeStudent?.courseSemester || `Sem ${activeStudent?.semester || 5}`} • ${activeStudent?.roll || ''}`,
             icon: GraduationCap,
             tone: 'indigo',
             target: 'students',
@@ -74,7 +107,10 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
           {
             label: 'Pending Fee Dues',
             value: `₹${pendingFeesTotal.toLocaleString('en-IN')}`,
-            sub: 'Exam & TechFest dues',
+            sub:
+              pendingFeesTotal > 0
+                ? `${studentFees.filter((f) => f.status === 'Pending').length} pending item(s)`
+                : 'All dues cleared',
             icon: IndianRupee,
             tone: pendingFeesTotal > 0 ? 'rose' : 'emerald',
             target: 'fees',
@@ -83,25 +119,25 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
       : activeRole === 'faculty'
       ? [
           {
-            label: 'Enrolled Students',
-            value: String(data.students.length),
-            sub: 'CS / IT / ECE Batch 2024',
+            label: 'Department Students',
+            value: String(visibleStudents.length),
+            sub: facultyDepartments.join(', ') || currentUser?.department || 'Assigned Dept',
             icon: Users,
             tone: 'indigo',
             target: 'students',
           },
           {
             label: 'Weekly Lectures & Labs',
-            value: String(data.timetable.length),
-            sub: 'Mon–Sat active schedule',
+            value: String(facultyTimetable.length),
+            sub: 'Assigned & dept schedule',
             icon: CalendarDays,
             tone: 'emerald',
             target: 'timetable',
           },
           {
-            label: 'Study Notes Published',
-            value: String(data.studyMaterials.length),
-            sub: 'Unit 1–4 syllabi uploaded',
+            label: 'Study Notes & Results',
+            value: String(facultyMaterials.length),
+            sub: 'Published for your dept',
             icon: BookOpen,
             tone: 'violet',
             target: 'study-material',
@@ -109,8 +145,8 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
           {
             label: 'Low Attendance Alerts',
             value: String(
-              data.students.filter((st) =>
-                st.attendance.some((a) => a.percentage < 75)
+              visibleStudents.filter((st) =>
+                (st.attendance || []).some((a) => (a.total || 0) > 0 && a.percentage < 75)
               ).length
             ),
             sub: 'Students needing mentoring',
@@ -123,7 +159,7 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
           {
             label: 'Total Students',
             value: String(data.students.length),
-            sub: 'Active across 3 departments',
+            sub: 'Active across departments',
             icon: Users,
             tone: 'indigo',
             target: 'students',
@@ -147,7 +183,7 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
           {
             label: 'Pending Campus Dues',
             value: `₹${pendingFeesTotal.toLocaleString('en-IN')}`,
-            sub: 'Semester 5 ledger',
+            sub: 'Active semester ledger',
             icon: IndianRupee,
             tone: 'rose',
             target: 'fees',
@@ -162,7 +198,17 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
     rose: 'bg-rose-50 text-rose-600 ring-rose-100',
   };
 
-  const upcomingClasses = data.timetable.slice(0, 5);
+  const upcomingClasses =
+    activeRole === 'student'
+      ? (data.timetable || [])
+          .filter(
+            (slot) =>
+              !slot.department || departmentsMatch(slot.department, activeStudent?.department)
+          )
+          .slice(0, 5)
+      : activeRole === 'faculty'
+      ? facultyTimetable.slice(0, 5)
+      : (data.timetable || []).slice(0, 5);
   const recentNotices = data.notices.slice(0, 4);
 
   return (
@@ -225,7 +271,7 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
                 <div className="flex items-center gap-2 self-end sm:self-center">
                   <button
                     type="button"
-                    onClick={() => approveUserAccount(applicant.id)}
+                    onClick={() => setApprovingUser(applicant)}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
@@ -261,9 +307,9 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
           </h2>
           <p className="mt-1 text-sm text-slate-500">
             {activeRole === 'student'
-              ? `${activeStudent?.department || currentUser?.department} • Semester ${activeStudent?.semester || 5} • Mentor: ${activeStudent?.mentor || 'Dr. Meera Krishnan'}`
+              ? `${activeStudent?.department || currentUser?.department} • ${activeStudent?.courseSemester || `Semester ${activeStudent?.semester || 5}`} • Roll: ${activeStudent?.roll || '—'}`
               : activeRole === 'faculty'
-              ? `${currentUser?.department || 'Computer Science'} • Manage classes, attendance, and coursework.`
+              ? `${currentFaculty?.designation ? `${currentFaculty.designation} • ` : ''}${currentFaculty?.department || currentUser?.department || 'Computer Science'} • Manage department classes, attendance, and coursework.`
               : 'Overview of user approvals, student records, faculty schedules, and campus operations.'}
           </p>
         </div>
@@ -435,6 +481,13 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
           </div>
         </div>
       </div>
+
+      {approvingUser && (
+        <ApproveAccountModal
+          applicant={approvingUser}
+          onClose={() => setApprovingUser(null)}
+        />
+      )}
     </div>
   );
 }

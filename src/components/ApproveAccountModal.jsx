@@ -1,0 +1,503 @@
+import { useState } from 'react';
+import {
+  CheckCircle2,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { CAMPUS_DEPARTMENTS, useCampus } from '../context/CampusContext';
+
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function getDeptPrefix(dept) {
+  const d = String(dept || '').toLowerCase();
+  if (d.includes('information')) return 'IT';
+  if (d.includes('electron')) return 'EC';
+  if (d.includes('mechan')) return 'ME';
+  return 'CS';
+}
+
+export default function ApproveAccountModal({ applicant, onClose }) {
+  const { data, approveUserAccount } = useCampus();
+  const isFaculty = applicant?.role === 'Faculty';
+
+  const initialDept = applicant?.department || 'Computer Science';
+  const initialPrefix = getDeptPrefix(initialDept);
+  const suggestedRoll = `${initialPrefix}2026${String((data.students?.length || 0) + 11).padStart(2, '0')}`;
+
+  // Student onboarding state
+  const [department, setDepartment] = useState(initialDept);
+  const [courseSemester, setCourseSemester] = useState(`B.Tech ${initialPrefix} - Sem 5`);
+  const [roll, setRoll] = useState(suggestedRoll);
+  const [totalFee, setTotalFee] = useState('68500');
+  const [paidAmount, setPaidAmount] = useState('0');
+  const [feeStatus, setFeeStatus] = useState('Pending');
+
+  // Faculty onboarding state
+  const [designation, setDesignation] = useState('Assistant Professor');
+  const [assignedSubjects, setAssignedSubjects] = useState([
+    {
+      subjectName: '',
+      subjectCode: `${initialPrefix}401`,
+      targetCourse: `B.Tech ${initialPrefix} - Sem 5`,
+      targetDepartment: initialDept,
+      day: 'Monday',
+      time: '10:00 AM - 11:00 AM',
+      room: 'LH-301',
+    },
+  ]);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  if (!applicant) return null;
+
+  const handleDepartmentChange = (nextDept) => {
+    setDepartment(nextDept);
+    const nextPrefix = getDeptPrefix(nextDept);
+    if (!isFaculty) {
+      setCourseSemester(`B.Tech ${nextPrefix} - Sem 5`);
+      setRoll(`${nextPrefix}2026${String((data.students?.length || 0) + 11).padStart(2, '0')}`);
+    } else {
+      setAssignedSubjects((prev) =>
+        prev.map((row, idx) =>
+          idx === 0
+            ? {
+                ...row,
+                targetDepartment: nextDept,
+                targetCourse: `B.Tech ${nextPrefix} - Sem 5`,
+                subjectCode: row.subjectCode || `${nextPrefix}401`,
+              }
+            : row
+        )
+      );
+    }
+  };
+
+  const handleFeeNumbersChange = (nextTotalStr, nextPaidStr) => {
+    setTotalFee(nextTotalStr);
+    setPaidAmount(nextPaidStr);
+    const t = Number(nextTotalStr) || 0;
+    const p = Number(nextPaidStr) || 0;
+    if (t > 0 && p >= t) setFeeStatus('Paid');
+    else if (p > 0) setFeeStatus('Partial');
+    else setFeeStatus('Pending');
+  };
+
+  const addSubjectSlot = () => {
+    const prefix = getDeptPrefix(department);
+    setAssignedSubjects((prev) => [
+      ...prev,
+      {
+        subjectName: '',
+        subjectCode: `${prefix}40${prev.length + 1}`,
+        targetCourse: `B.Tech ${prefix} - Sem 5`,
+        targetDepartment: department,
+        day: DAYS[prev.length % DAYS.length],
+        time: '11:30 AM - 12:30 PM',
+        room: 'LH-302',
+      },
+    ]);
+  };
+
+  const removeSubjectSlot = (idx) => {
+    setAssignedSubjects((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const updateSubjectSlot = (idx, key, value) => {
+    setAssignedSubjects((prev) =>
+      prev.map((row, i) => (i === idx ? { ...row, [key]: value } : row))
+    );
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+
+    if (isFaculty) {
+      const validSlots = assignedSubjects.filter(
+        (s) => s.subjectName.trim() && s.subjectCode.trim()
+      );
+      if (validSlots.length === 0) {
+        setError('Please assign at least one Subject Name & Code before approving faculty.');
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await approveUserAccount(applicant.id, {
+          department,
+          designation,
+          assignedSubjects: validSlots,
+        });
+        onClose();
+      } finally {
+        setSubmitting(false);
+      }
+    } else {
+      if (!courseSemester.trim() || !roll.trim()) {
+        setError('Course/Semester and Roll Number are required.');
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await approveUserAccount(applicant.id, {
+          department,
+          courseSemester,
+          roll,
+          totalFee: Number(totalFee) || 0,
+          paidAmount: Number(paidAmount) || 0,
+          feeStatus,
+        });
+        onClose();
+      } finally {
+        setSubmitting(false);
+      }
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+        <div className="mb-4 flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+              <ShieldCheck className="h-5 w-5" />
+            </span>
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                Approve &amp; Configure Account
+              </h3>
+              <p className="text-xs text-slate-500">
+                {applicant.name} ({applicant.id}) • {applicant.email} •{' '}
+                <span className="font-semibold text-indigo-600">{applicant.role}</span>
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {error && (
+          <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {!isFaculty ? (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Department *
+                  </label>
+                  <select
+                    value={department}
+                    onChange={(e) => handleDepartmentChange(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+                  >
+                    {CAMPUS_DEPARTMENTS.map((dept) => (
+                      <option key={dept} value={dept}>
+                        {dept}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Course &amp; Semester *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={courseSemester}
+                    onChange={(e) => setCourseSemester(e.target.value)}
+                    placeholder="e.g. B.Tech IT - Sem 4"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Roll / Enrollment No. *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={roll}
+                    onChange={(e) => setRoll(e.target.value)}
+                    placeholder="e.g. IT202616"
+                    className="w-full rounded-xl border border-slate-200 font-mono text-sm px-3 py-2 focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Fee Status
+                  </label>
+                  <select
+                    value={feeStatus}
+                    onChange={(e) => setFeeStatus(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+                  >
+                    <option value="Paid">Paid</option>
+                    <option value="Partial">Partial</option>
+                    <option value="Pending">Pending</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Total Semester Fee (₹) *
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    value={totalFee}
+                    onChange={(e) => handleFeeNumbersChange(e.target.value, paidAmount)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Paid Amount (₹)
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    min="0"
+                    value={paidAmount}
+                    onChange={(e) => handleFeeNumbersChange(totalFee, e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-indigo-50/70 px-3.5 py-2.5 text-[11px] text-indigo-800">
+                Approving will create the Student profile, enroll them in{' '}
+                <strong>{department}</strong> subjects, and generate their itemized fee ledger in MongoDB.
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Department *
+                  </label>
+                  <select
+                    value={department}
+                    onChange={(e) => handleDepartmentChange(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+                  >
+                    {CAMPUS_DEPARTMENTS.map((dept) => (
+                      <option key={dept} value={dept}>
+                        {dept}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Designation *
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={designation}
+                    onChange={(e) => setDesignation(e.target.value)}
+                    placeholder="e.g. Assistant Professor"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-800">
+                    Assigned Subjects &amp; Lecture Slots *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={addSubjectSlot}
+                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Subject Slot
+                  </button>
+                </div>
+
+                {assignedSubjects.map((slot, idx) => (
+                  <div
+                    key={idx}
+                    className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-slate-600 uppercase">
+                        Subject Assignment #{idx + 1}
+                      </span>
+                      {assignedSubjects.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeSubjectSlot(idx)}
+                          className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid gap-2.5 sm:grid-cols-3">
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                          Subject Name *
+                        </label>
+                        <input
+                          required
+                          type="text"
+                          value={slot.subjectName}
+                          onChange={(e) =>
+                            updateSubjectSlot(idx, 'subjectName', e.target.value)
+                          }
+                          placeholder="e.g. Web Technologies & Cloud"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                          Subject Code *
+                        </label>
+                        <input
+                          required
+                          type="text"
+                          value={slot.subjectCode}
+                          onChange={(e) =>
+                            updateSubjectSlot(idx, 'subjectCode', e.target.value)
+                          }
+                          placeholder="e.g. IT401"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-indigo-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                          Target Department
+                        </label>
+                        <select
+                          value={slot.targetDepartment}
+                          onChange={(e) =>
+                            updateSubjectSlot(idx, 'targetDepartment', e.target.value)
+                          }
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+                        >
+                          {CAMPUS_DEPARTMENTS.map((d) => (
+                            <option key={d} value={d}>
+                              {d}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                          Target Course / Sem
+                        </label>
+                        <input
+                          type="text"
+                          value={slot.targetCourse}
+                          onChange={(e) =>
+                            updateSubjectSlot(idx, 'targetCourse', e.target.value)
+                          }
+                          placeholder="e.g. B.Tech IT - Sem 4"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid gap-2.5 sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                          Day of Week
+                        </label>
+                        <select
+                          value={slot.day}
+                          onChange={(e) => updateSubjectSlot(idx, 'day', e.target.value)}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+                        >
+                          {DAYS.map((d) => (
+                            <option key={d} value={d}>
+                              {d}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                          Time Slot
+                        </label>
+                        <input
+                          required
+                          type="text"
+                          value={slot.time}
+                          onChange={(e) => updateSubjectSlot(idx, 'time', e.target.value)}
+                          placeholder="10:00 AM - 11:00 AM"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                          Room No.
+                        </label>
+                        <input
+                          required
+                          type="text"
+                          value={slot.room}
+                          onChange={(e) => updateSubjectSlot(idx, 'room', e.target.value)}
+                          placeholder="LH-302"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-xl bg-indigo-50/70 px-3.5 py-2.5 text-[11px] text-indigo-800">
+                Approving will create the Faculty profile and automatically publish these lecture slots to the live Timetable across all devices.
+              </div>
+            </>
+          )}
+
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {submitting ? 'Finalizing Approval...' : 'Approve & Save Configuration'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

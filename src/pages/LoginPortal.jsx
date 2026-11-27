@@ -19,15 +19,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useCampus } from '../context/CampusContext';
+import ApproveAccountModal from '../components/ApproveAccountModal';
 
 const DEMO_CREDENTIALS = [
-  {
-    role: 'Admin',
-    id: 'ADM-001',
-    email: 'admin@campus.edu',
-    pass: 'Admin@123',
-    note: 'Main Campus Admin • Approves registrations',
-  },
   {
     role: 'Student',
     id: 'STU-101',
@@ -60,10 +54,11 @@ export default function LoginPortal({ onNavigate }) {
     backendConnected,
     loginWithCredentials,
     registerNewAccount,
-    approveUserAccount,
     rejectUserAccount,
     logout,
   } = useCampus();
+
+  const [approvingUser, setApprovingUser] = useState(null);
 
   const [tab, setTab] = useState('signin'); // 'signin' | 'register'
   const [loginId, setLoginId] = useState('');
@@ -232,7 +227,7 @@ export default function LoginPortal({ onNavigate }) {
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => approveUserAccount(user.id)}
+                              onClick={() => setApprovingUser(user)}
                               className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
                             >
                               <CheckCircle2 className="h-3 w-3" />
@@ -265,6 +260,13 @@ export default function LoginPortal({ onNavigate }) {
               approved ID and password.
             </p>
           </div>
+        )}
+
+        {approvingUser && (
+          <ApproveAccountModal
+            applicant={approvingUser}
+            onClose={() => setApprovingUser(null)}
+          />
         )}
       </div>
     );
@@ -554,7 +556,7 @@ export default function LoginPortal({ onNavigate }) {
 
                 <div className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
                   New registrations stay in <strong>Pending</strong> status until approved by
-                  Main Admin (<span className="font-mono">admin@campus.edu</span>).
+                  the Campus Administrator.
                 </div>
 
                 <button

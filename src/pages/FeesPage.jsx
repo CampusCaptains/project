@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   CreditCard,
@@ -11,11 +11,21 @@ import {
 import { useCampus } from '../context/CampusContext';
 
 export default function FeesPage() {
-  const { data, activeRole, activeStudent, addFee, updateFee } = useCampus();
+  const {
+    data,
+    activeRole,
+    activeStudent,
+    visibleStudents,
+    addFee,
+    updateFee,
+    updateStudent,
+  } = useCampus();
   const [modalOpen, setModalOpen] = useState(false);
   const [lastPaidMsg, setLastPaidMsg] = useState('');
+  const [selectedAdminStudentId, setSelectedAdminStudentId] = useState('All');
 
   const [form, setForm] = useState({
+    studentId: activeStudent?.id || 'STU-101',
     title: '',
     category: 'Academic',
     amount: '',
@@ -23,9 +33,21 @@ export default function FeesPage() {
   });
 
   const isAdmin = activeRole === 'admin';
+  const isStudent = activeRole === 'student';
 
-  const totalFee = data.fees.reduce((sum, f) => sum + Number(f.amount || 0), 0);
-  const totalPaid = data.fees
+  const scopedFees = useMemo(() => {
+    if (isStudent) {
+      return (data.fees || []).filter((f) => f.studentId === activeStudent?.id);
+    }
+    if (isAdmin) {
+      if (selectedAdminStudentId === 'All') return data.fees || [];
+      return (data.fees || []).filter((f) => f.studentId === selectedAdminStudentId);
+    }
+    return [];
+  }, [data.fees, isStudent, isAdmin, activeStudent?.id, selectedAdminStudentId]);
+
+  const totalFee = scopedFees.reduce((sum, f) => sum + Number(f.amount || 0), 0);
+  const totalPaid = scopedFees
     .filter((f) => f.status === 'Paid')
     .reduce((sum, f) => sum + Number(f.amount || 0), 0);
   const pendingBalance = totalFee - totalPaid;
@@ -38,8 +60,23 @@ export default function FeesPage() {
       paidDate: today,
       receiptNo,
     });
+    const student = (data.students || []).find((s) => s.id === fee.studentId);
+    if (student) {
+      const studentFeesAfter = (data.fees || []).map((f) =>
+        f.id === fee.id ? { ...f, status: 'Paid' } : f
+      ).filter((f) => f.studentId === student.id);
+      const nextPaid = studentFeesAfter
+        .filter((f) => f.status === 'Paid')
+        .reduce((sum, f) => sum + Number(f.amount || 0), 0);
+      const nextTotal = studentFeesAfter.reduce((sum, f) => sum + Number(f.amount || 0), 0);
+      updateStudent(student.id, {
+        totalFee: nextTotal,
+        paidAmount: nextPaid,
+        feeStatus: nextPaid >= nextTotal ? 'Paid' : nextPaid > 0 ? 'Partial' : 'Pending',
+      });
+    }
     setLastPaidMsg(
-      `Payment of ₹${fee.amount.toLocaleString('en-IN')} succeeded for "${fee.title}". Receipt ${receiptNo} generated.`
+      `Payment of ₹${Number(fee.amount).toLocaleString('en-IN')} succeeded for "${fee.title}". Receipt ${receiptNo} generated.`
     );
   };
 
@@ -47,7 +84,7 @@ export default function FeesPage() {
     e.preventDefault();
     if (!form.title.trim() || !form.amount) return;
     addFee({
-      studentId: activeStudent?.id || 'STU-101',
+      studentId: form.studentId || activeStudent?.id || 'STU-101',
       title: form.title,
       category: form.category,
       amount: Number(form.amount) || 0,
@@ -57,6 +94,7 @@ export default function FeesPage() {
       receiptNo: null,
     });
     setForm({
+      studentId: activeStudent?.id || 'STU-101',
       title: '',
       category: 'Academic',
       amount: '',
@@ -64,6 +102,57 @@ export default function FeesPage() {
     });
     setModalOpen(false);
   };
+
+  if (activeRole === 'faculty') {
+    return (
+      <div className="space-y-6">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <h2 className="text-lg font-bold text-slate-900">
+            Department Student Fee Clearance Status
+          </h2>
+          <p className="text-xs text-slate-500">
+            Read-only overview for your department students • Detailed fee collection is managed by Campus Admin
+          </p>
+        </div>
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+              <tr>
+                <th className="px-5 py-3">Student</th>
+                <th className="px-5 py-3">Roll No.</th>
+                <th className="px-5 py-3">Course / Sem</th>
+                <th className="px-5 py-3">Fee Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {visibleStudents.map((st) => (
+                <tr key={st.id}>
+                  <td className="px-5 py-3 font-semibold text-slate-900">{st.name}</td>
+                  <td className="px-5 py-3 font-mono text-slate-600">{st.roll}</td>
+                  <td className="px-5 py-3 text-slate-600">
+                    {st.courseSemester || `Sem ${st.semester}`}
+                  </td>
+                  <td className="px-5 py-3">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        st.feeStatus === 'Paid'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : st.feeStatus === 'Partial'
+                          ? 'bg-indigo-50 text-indigo-700'
+                          : 'bg-amber-50 text-amber-700'
+                      }`}
+                    >
+                      {st.feeStatus || 'Pending'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -82,7 +171,11 @@ export default function FeesPage() {
             ₹{totalFee.toLocaleString('en-IN')}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            {activeStudent?.name} ({activeStudent?.roll})
+            {isStudent
+              ? `${activeStudent?.name} (${activeStudent?.roll})`
+              : selectedAdminStudentId === 'All'
+              ? 'All enrolled students'
+              : (data.students || []).find((s) => s.id === selectedAdminStudentId)?.name || 'Selected Student'}
           </p>
         </div>
 
@@ -99,7 +192,7 @@ export default function FeesPage() {
             ₹{totalPaid.toLocaleString('en-IN')}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            {data.fees.filter((f) => f.status === 'Paid').length} receipts issued
+            {scopedFees.filter((f) => f.status === 'Paid').length} receipts issued
           </p>
         </div>
 
@@ -116,7 +209,7 @@ export default function FeesPage() {
             ₹{pendingBalance.toLocaleString('en-IN')}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            {data.fees.filter((f) => f.status === 'Pending').length} pending items
+            {scopedFees.filter((f) => f.status === 'Pending').length} pending items
           </p>
         </div>
       </div>
@@ -136,18 +229,43 @@ export default function FeesPage() {
               Itemized Fee Ledger &amp; Receipts
             </h2>
             <p className="text-xs text-slate-500">
-              Clear pending dues instantly in demo mode or add fee entries as Admin
+              {isStudent
+                ? 'Your personal semester fee ledger and payment receipts'
+                : 'Filter by student or add fee entries as Admin'}
             </p>
           </div>
           {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-            >
-              <Plus className="h-4 w-4" />
-              Add Fee Record
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={selectedAdminStudentId}
+                onChange={(e) => setSelectedAdminStudentId(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="All">All Students</option>
+                {(data.students || []).map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.name} ({st.roll})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  setForm((prev) => ({
+                    ...prev,
+                    studentId:
+                      selectedAdminStudentId !== 'All'
+                        ? selectedAdminStudentId
+                        : data.students?.[0]?.id || 'STU-101',
+                  }));
+                  setModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                <Plus className="h-4 w-4" />
+                Add Fee Record
+              </button>
+            </div>
           )}
         </div>
 
@@ -155,6 +273,7 @@ export default function FeesPage() {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
               <tr>
+                {isAdmin && <th className="px-5 py-3">Student</th>}
                 <th className="px-5 py-3">Fee Head</th>
                 <th className="px-5 py-3">Category</th>
                 <th className="px-5 py-3">Due Date</th>
@@ -165,9 +284,23 @@ export default function FeesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {data.fees.map((fee) => (
-                <tr key={fee.id} className="hover:bg-slate-50/60">
-                  <td className="px-5 py-3.5 font-semibold text-slate-900">{fee.title}</td>
+              {scopedFees.map((fee) => {
+                const owner = (data.students || []).find((s) => s.id === fee.studentId);
+                return (
+                  <tr key={fee.id} className="hover:bg-slate-50/60">
+                    {isAdmin && (
+                      <td className="px-5 py-3.5 text-slate-600">
+                        <span className="font-semibold text-slate-800">
+                          {owner?.name || fee.studentId}
+                        </span>
+                        {owner?.roll && (
+                          <span className="block font-mono text-[10px] text-slate-400">
+                            {owner.roll}
+                          </span>
+                        )}
+                      </td>
+                    )}
+                    <td className="px-5 py-3.5 font-semibold text-slate-900">{fee.title}</td>
                   <td className="px-5 py-3.5 text-slate-600">{fee.category}</td>
                   <td className="px-5 py-3.5 text-slate-600">{fee.dueDate}</td>
                   <td className="px-5 py-3.5 font-mono text-slate-600">
@@ -211,9 +344,15 @@ export default function FeesPage() {
                     )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
+          {scopedFees.length === 0 && (
+            <div className="p-8 text-center text-xs text-slate-500">
+              No fee records found for this selection.
+            </div>
+          )}
         </div>
       </div>
 
@@ -233,6 +372,22 @@ export default function FeesPage() {
             </div>
 
             <form onSubmit={handleAddFee} className="space-y-3.5">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Student *
+                </label>
+                <select
+                  value={form.studentId}
+                  onChange={(e) => setForm({ ...form, studentId: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                >
+                  {(data.students || []).map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.name} ({st.roll} • {st.department})
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                   Fee Title *

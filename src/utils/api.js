@@ -49,9 +49,11 @@ export const campusApi = {
       body: payload,
     }),
 
-  approveUser: (userId) =>
+  approveUser: (userId, config = {}) =>
     apiRequest(`/api/auth/users/${encodeURIComponent(userId)}/approve`, {
       method: 'POST',
+      body: config,
+      timeoutMs: 12000,
     }),
 
   rejectUser: (userId) =>
@@ -59,16 +61,32 @@ export const campusApi = {
       method: 'POST',
     }),
 
+  submitAssignment: (assignmentId, payload) =>
+    apiRequest(`/api/assignments/${encodeURIComponent(assignmentId)}/submit`, {
+      method: 'POST',
+      body: payload,
+      timeoutMs: 15000,
+    }),
+
+  gradeAssignment: (assignmentId, payload) =>
+    apiRequest(`/api/assignments/${encodeURIComponent(assignmentId)}/grade`, {
+      method: 'POST',
+      body: payload,
+      timeoutMs: 10000,
+    }),
+
   createItem: (resource, payload) =>
     apiRequest(`/api/${resource}`, {
       method: 'POST',
       body: payload,
+      timeoutMs: 15000,
     }),
 
   updateItem: (resource, id, patch) =>
     apiRequest(`/api/${resource}/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: patch,
+      timeoutMs: 15000,
     }),
 
   deleteItem: (resource, id) =>

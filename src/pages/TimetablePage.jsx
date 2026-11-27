@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Clock, MapPin, Pencil, Plus, Trash2, User, X } from 'lucide-react';
-import { useCampus } from '../context/CampusContext';
+import { CAMPUS_DEPARTMENTS, departmentsMatch, useCampus } from '../context/CampusContext';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const TYPES = ['Lecture', 'Lab', 'Tutorial', 'Workshop'];
@@ -8,13 +8,18 @@ const TYPES = ['Lecture', 'Lab', 'Tutorial', 'Workshop'];
 export default function TimetablePage() {
   const {
     data,
+    currentUser,
     activeRole,
+    activeStudent,
+    currentFaculty,
+    facultyDepartments,
     addTimetableSlot,
     updateTimetableSlot,
     deleteTimetableSlot,
   } = useCampus();
 
   const [selectedDay, setSelectedDay] = useState('Monday');
+  const [deptFilter, setDeptFilter] = useState('All');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingSlot, setEditingSlot] = useState(null);
 
@@ -25,14 +30,43 @@ export default function TimetablePage() {
     subject: '',
     room: 'LH-301',
     faculty: 'Dr. Meera Krishnan',
+    department: 'Computer Science',
     type: 'Lecture',
   });
 
   const isAdmin = activeRole === 'admin';
 
+  const roleScopedSlots = useMemo(() => {
+    const allSlots = data.timetable || [];
+    if (activeRole === 'student') {
+      return allSlots.filter(
+        (slot) =>
+          !slot.department || departmentsMatch(slot.department, activeStudent?.department)
+      );
+    }
+    if (activeRole === 'faculty') {
+      return allSlots.filter(
+        (slot) =>
+          slot.facultyId === currentFaculty?.id ||
+          slot.faculty === currentUser?.name ||
+          facultyDepartments.some((d) => departmentsMatch(slot.department, d))
+      );
+    }
+    if (deptFilter === 'All') return allSlots;
+    return allSlots.filter((slot) => departmentsMatch(slot.department, deptFilter));
+  }, [
+    data.timetable,
+    activeRole,
+    activeStudent?.department,
+    currentFaculty?.id,
+    currentUser?.name,
+    facultyDepartments,
+    deptFilter,
+  ]);
+
   const daySlots = useMemo(
-    () => data.timetable.filter((slot) => slot.day === selectedDay),
-    [data.timetable, selectedDay]
+    () => roleScopedSlots.filter((slot) => slot.day === selectedDay),
+    [roleScopedSlots, selectedDay]
   );
 
   const openAddModal = () => {
@@ -44,6 +78,7 @@ export default function TimetablePage() {
       subject: '',
       room: 'LH-301',
       faculty: 'Dr. Meera Krishnan',
+      department: deptFilter !== 'All' ? deptFilter : 'Computer Science',
       type: 'Lecture',
     });
     setModalOpen(true);
@@ -82,21 +117,39 @@ export default function TimetablePage() {
           <div>
             <h2 className="text-lg font-bold text-slate-900">Weekly Timetable</h2>
             <p className="text-xs text-slate-500">
-              Monday–Saturday class schedule for Semester 5 Computer Science
+              {activeRole === 'student'
+                ? `${activeStudent?.courseSemester || activeStudent?.department || 'Department'} class schedule`
+                : activeRole === 'faculty'
+                ? `Your assigned lecture slots & ${facultyDepartments.join(', ') || 'department'} schedule`
+                : 'Monday–Saturday campus class schedule across departments'}
             </p>
           </div>
           {isAdmin ? (
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
-            >
-              <Plus className="h-4 w-4" />
-              Add Time Slot
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={deptFilter}
+                onChange={(e) => setDeptFilter(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="All">All Departments</option>
+                {CAMPUS_DEPARTMENTS.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
+              >
+                <Plus className="h-4 w-4" />
+                Add Time Slot
+              </button>
+            </div>
           ) : (
             <span className="rounded-xl bg-slate-100 px-3 py-1.5 text-[11px] font-medium text-slate-500">
-              Switch to Admin role to add or edit slots
+              Synced live from MongoDB
             </span>
           )}
         </div>
@@ -104,7 +157,7 @@ export default function TimetablePage() {
         {/* Day Tabs */}
         <div className="mt-5 flex flex-wrap gap-2">
           {DAYS.map((day) => {
-            const count = data.timetable.filter((s) => s.day === day).length;
+            const count = roleScopedSlots.filter((s) => s.day === day).length;
             const active = selectedDay === day;
             return (
               <button
@@ -308,17 +361,35 @@ export default function TimetablePage() {
                 </div>
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Faculty Name
-                </label>
-                <input
-                  required
-                  type="text"
-                  value={form.faculty}
-                  onChange={(e) => setForm({ ...form, faculty: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Faculty Name
+                  </label>
+                  <input
+                    required
+                    type="text"
+                    value={form.faculty}
+                    onChange={(e) => setForm({ ...form, faculty: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Department
+                  </label>
+                  <select
+                    value={form.department || 'Computer Science'}
+                    onChange={(e) => setForm({ ...form, department: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  >
+                    {CAMPUS_DEPARTMENTS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

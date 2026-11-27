@@ -12,6 +12,67 @@ const DEFAULT_STUDENT_ATTENDANCE = [
   { code: 'CS504', subject: 'Computer Networks', attended: 27, total: 35, percentage: 77, weakUnit: null, faculty: 'Prof. Vikramaditya Nair' },
 ];
 
+export const CAMPUS_DEPARTMENTS = [
+  'Computer Science',
+  'Information Technology',
+  'Electronics & Comm.',
+  'Mechanical Engineering',
+];
+
+const DEPARTMENT_SUBJECT_DEFAULTS = {
+  'Computer Science': [
+    { code: 'CS501', subject: 'Data Structures & Algorithms', faculty: 'Dr. Meera Krishnan' },
+    { code: 'CS502', subject: 'Operating Systems', faculty: 'Prof. Rajesh Mehta' },
+    { code: 'CS505', subject: 'Software Engineering', faculty: 'Dr. Meera Krishnan' },
+  ],
+  'Information Technology': [
+    { code: 'IT401', subject: 'Web Technologies & Cloud', faculty: 'IT Faculty' },
+    { code: 'CS503', subject: 'Database Management Systems', faculty: 'Dr. Ananya Deshmukh' },
+    { code: 'IT402', subject: 'Information Security', faculty: 'IT Faculty' },
+  ],
+  'Electronics & Comm.': [
+    { code: 'EC501', subject: 'Digital Signal Processing', faculty: 'Prof. Vikramaditya Nair' },
+    { code: 'CS504', subject: 'Computer Networks', faculty: 'Prof. Vikramaditya Nair' },
+    { code: 'EC502', subject: 'Embedded IoT Systems', faculty: 'Prof. Vikramaditya Nair' },
+  ],
+  'Mechanical Engineering': [
+    { code: 'ME501', subject: 'Thermodynamics & Heat Transfer', faculty: 'Mechanical Faculty' },
+    { code: 'ME502', subject: 'CAD/CAM & Robotics', faculty: 'Mechanical Faculty' },
+    { code: 'ME503', subject: 'Fluid Mechanics', faculty: 'Mechanical Faculty' },
+  ],
+};
+
+function parseSemesterNumber(courseSemester, fallback = 5) {
+  const match = String(courseSemester || '').match(/sem(?:ester)?\s*[-:]?\s*(\d+)/i);
+  if (match && match[1]) {
+    const parsed = Number(match[1]);
+    if (parsed >= 1 && parsed <= 8) return parsed;
+  }
+  return fallback;
+}
+
+function getDeptPrefix(department) {
+  const d = String(department || '').toLowerCase();
+  if (d.includes('information')) return 'IT';
+  if (d.includes('electron')) return 'EC';
+  if (d.includes('mechan')) return 'ME';
+  return 'CS';
+}
+
+export function normalizeDept(value) {
+  const v = String(value || '').trim().toLowerCase();
+  if (v === 'electronics' || v.includes('electron')) return 'electronics & comm.';
+  if (v === 'mechanical' || v.includes('mechan')) return 'mechanical engineering';
+  if (v === 'it' || v.includes('information')) return 'information technology';
+  if (v === 'cs' || v === 'cse' || v.includes('computer')) return 'computer science';
+  return v;
+}
+
+export function departmentsMatch(a, b) {
+  if (!a || !b) return false;
+  return normalizeDept(a) === normalizeDept(b);
+}
+
 const CampusContext = createContext(null);
 
 function loadInitialCampusData() {
@@ -182,6 +243,65 @@ export function CampusProvider({ children }) {
     [data.users]
   );
 
+  const currentFaculty = useMemo(() => {
+    if (activeRole !== 'faculty' || !currentUser) return null;
+    return (
+      (data.faculty || []).find(
+        (f) =>
+          f.id === currentUser.linkedFacultyId ||
+          f.id === currentUser.id ||
+          (f.email && currentUser.email && f.email.toLowerCase() === currentUser.email.toLowerCase())
+      ) || null
+    );
+  }, [activeRole, currentUser, data.faculty]);
+
+  const facultyDepartments = useMemo(() => {
+    if (activeRole !== 'faculty') return [];
+    const depts = new Set();
+    if (currentFaculty?.department) depts.add(currentFaculty.department);
+    else if (currentUser?.department) depts.add(currentUser.department);
+    (currentFaculty?.assignedSubjects || []).forEach((s) => {
+      if (s.targetDepartment) depts.add(s.targetDepartment);
+    });
+    return Array.from(depts);
+  }, [activeRole, currentFaculty, currentUser]);
+
+  const facultySubjects = useMemo(() => {
+    if (activeRole !== 'faculty') return [];
+    if (currentFaculty?.assignedSubjects?.length) {
+      return currentFaculty.assignedSubjects;
+    }
+    const dept = currentFaculty?.department || currentUser?.department || 'Computer Science';
+    const names = currentFaculty?.subjects || [];
+    return names.map((name, idx) => {
+      const ttMatch = (data.timetable || []).find(
+        (t) => t.subject?.toLowerCase() === name.toLowerCase()
+      );
+      return {
+        subjectName: name,
+        subjectCode: ttMatch?.code || `${getDeptPrefix(dept)}${501 + idx}`,
+        targetCourse: `B.Tech ${getDeptPrefix(dept)}`,
+        targetDepartment: ttMatch?.department || dept,
+        day: ttMatch?.day || 'Monday',
+        time: ttMatch?.time || '10:00 AM - 11:00 AM',
+        room: ttMatch?.room || 'LH-301',
+      };
+    });
+  }, [activeRole, currentFaculty, currentUser, data.timetable]);
+
+  const visibleStudents = useMemo(() => {
+    if (activeRole === 'student') {
+      return activeStudent ? [activeStudent] : [];
+    }
+    if (activeRole === 'faculty') {
+      if (facultyDepartments.length === 0) return data.students;
+      return (data.students || []).filter((st) =>
+        facultyDepartments.some((d) => departmentsMatch(st.department, d))
+      );
+    }
+    return data.students || [];
+  }, [activeRole, activeStudent, facultyDepartments, data.students]);
+
   // Generic helper to update any collection in data
   const updateCollection = (key, updater) => {
     setData((prev) => ({
@@ -233,7 +353,17 @@ export function CampusProvider({ children }) {
         if (!remote.ok) {
           return { ok: false, message: remote.message || 'Invalid ID/Email or Password.' };
         }
-        applySignedInUser(remote.user, data.students);
+        // Re-fetch latest bootstrap from MongoDB on login so multi-device changes appear immediately
+        const bootstrap = await campusApi.fetchBootstrap();
+        const latestStudents =
+          bootstrap.ok && bootstrap.data
+            ? (() => {
+                const merged = { ...INITIAL_DATA, ...bootstrap.data };
+                setData(merged);
+                return merged.students;
+              })()
+            : data.students;
+        applySignedInUser(remote.user, latestStudents);
         return { ok: true, user: remote.user };
       }
       setBackendStatus('local');
@@ -346,38 +476,249 @@ export function CampusProvider({ children }) {
     };
   };
 
-  const approveUserAccount = (userId) => {
+  const approveUserAccount = async (userId, onboardingConfig = {}) => {
     const targetUser = (data.users || []).find((u) => u.id === userId);
-    if (!targetUser) return;
+    if (!targetUser) return { ok: false, message: 'User not found.' };
 
+    const dept = (onboardingConfig.department || targetUser.department || 'Computer Science').trim();
     let linkedStudentId = targetUser.linkedStudentId || targetUser.id;
+    let linkedFacultyId = targetUser.linkedFacultyId || targetUser.id;
 
+    // Optimistic local state update (also serves localStorage fallback mode)
     if (targetUser.role === 'Student') {
+      const courseSemester = (
+        onboardingConfig.courseSemester || `B.Tech ${getDeptPrefix(dept)} - Sem 5`
+      ).trim();
+      const semester = parseSemesterNumber(courseSemester, 5);
+      const totalFee = Math.max(0, Number(onboardingConfig.totalFee ?? 68500) || 0);
+      const rawPaid = Math.max(0, Number(onboardingConfig.paidAmount ?? 0) || 0);
+      const paidAmount = Math.min(totalFee, rawPaid);
+      const feeStatus =
+        onboardingConfig.feeStatus && ['Paid', 'Partial', 'Pending'].includes(onboardingConfig.feeStatus)
+          ? onboardingConfig.feeStatus
+          : paidAmount >= totalFee && totalFee > 0
+          ? 'Paid'
+          : paidAmount > 0
+          ? 'Partial'
+          : 'Pending';
+
       const existingStudent = data.students.find(
         (s) =>
           s.id === linkedStudentId ||
           s.email.toLowerCase() === targetUser.email.toLowerCase()
       );
 
+      // Build department-matching attendance subjects
+      const subjectMap = new Map();
+      (data.faculty || []).forEach((fac) => {
+        (fac.assignedSubjects || []).forEach((asg) => {
+          if (departmentsMatch(asg.targetDepartment || fac.department, dept)) {
+            if (!subjectMap.has(asg.subjectCode)) {
+              subjectMap.set(asg.subjectCode, {
+                code: asg.subjectCode,
+                subject: asg.subjectName,
+                attended: 0,
+                total: 0,
+                percentage: 100,
+                weakUnit: null,
+                faculty: fac.name,
+              });
+            }
+          }
+        });
+      });
+      (data.timetable || []).forEach((slot) => {
+        if (departmentsMatch(slot.department, dept) && slot.code && !subjectMap.has(slot.code)) {
+          subjectMap.set(slot.code, {
+            code: slot.code,
+            subject: slot.subject,
+            attended: 0,
+            total: 0,
+            percentage: 100,
+            weakUnit: null,
+            faculty: slot.faculty || '',
+          });
+        }
+      });
+      const deptAttendance =
+        subjectMap.size > 0
+          ? Array.from(subjectMap.values())
+          : (DEPARTMENT_SUBJECT_DEFAULTS[dept] || DEFAULT_STUDENT_ATTENDANCE).map((d) => ({
+              code: d.code,
+              subject: d.subject,
+              attended: 0,
+              total: 0,
+              percentage: 100,
+              weakUnit: null,
+              faculty: d.faculty || '',
+            }));
+
+      const newRoll = (
+        onboardingConfig.roll ||
+        `${getDeptPrefix(dept)}2026${String(data.students.length + 11).padStart(2, '0')}`
+      ).trim();
+
       if (!existingStudent) {
-        const newRoll = `CS2026${String(data.students.length + 11).padStart(2, '0')}`;
         const newStudentRecord = {
           id: linkedStudentId,
           name: targetUser.name,
           roll: newRoll,
-          department: targetUser.department || 'Computer Science',
-          semester: 5,
+          department: dept,
+          courseSemester,
+          semester,
           section: 'A',
           email: targetUser.email,
           phone: '+91 98000 00000',
           cgpa: 8.2,
-          mentor: 'Dr. Meera Krishnan',
+          mentor: 'Department Faculty Advisor',
           hostel: 'Day Scholar',
-          attendance: DEFAULT_STUDENT_ATTENDANCE,
+          totalFee,
+          paidAmount,
+          feeStatus,
+          attendance: deptAttendance,
         };
         updateCollection('students', (list) => [newStudentRecord, ...list]);
       } else {
         linkedStudentId = existingStudent.id;
+        updateCollection('students', (list) =>
+          list.map((s) =>
+            s.id === linkedStudentId
+              ? {
+                  ...s,
+                  department: dept,
+                  courseSemester,
+                  semester,
+                  roll: newRoll || s.roll,
+                  totalFee,
+                  paidAmount,
+                  feeStatus,
+                }
+              : s
+          )
+        );
+      }
+
+      const hasFees = (data.fees || []).some((f) => f.studentId === linkedStudentId);
+      if (!hasFees && totalFee > 0) {
+        const today = new Date().toISOString().slice(0, 10);
+        const dueDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+        const localFees = [];
+        if (feeStatus === 'Paid' || paidAmount >= totalFee) {
+          localFees.push({
+            id: `FEE-${String(Date.now()).slice(-4)}1`,
+            studentId: linkedStudentId,
+            title: `${courseSemester} — Semester Fee`,
+            category: 'Academic',
+            amount: totalFee,
+            dueDate: today,
+            paidDate: today,
+            status: 'Paid',
+            receiptNo: `RCPT-${Math.floor(10000 + Math.random() * 89999)}`,
+          });
+        } else if (paidAmount > 0) {
+          localFees.push(
+            {
+              id: `FEE-${String(Date.now()).slice(-4)}1`,
+              studentId: linkedStudentId,
+              title: `${courseSemester} — Paid Installment`,
+              category: 'Academic',
+              amount: paidAmount,
+              dueDate: today,
+              paidDate: today,
+              status: 'Paid',
+              receiptNo: `RCPT-${Math.floor(10000 + Math.random() * 89999)}`,
+            },
+            {
+              id: `FEE-${String(Date.now()).slice(-4)}2`,
+              studentId: linkedStudentId,
+              title: `${courseSemester} — Remaining Fee Balance`,
+              category: 'Academic',
+              amount: totalFee - paidAmount,
+              dueDate,
+              paidDate: null,
+              status: 'Pending',
+              receiptNo: null,
+            }
+          );
+        } else {
+          localFees.push({
+            id: `FEE-${String(Date.now()).slice(-4)}1`,
+            studentId: linkedStudentId,
+            title: `${courseSemester} — Semester Fee`,
+            category: 'Academic',
+            amount: totalFee,
+            dueDate,
+            paidDate: null,
+            status: 'Pending',
+            receiptNo: null,
+          });
+        }
+        updateCollection('fees', (list) => [...localFees, ...list]);
+      }
+    }
+
+    if (targetUser.role === 'Faculty') {
+      const designation = (onboardingConfig.designation || 'Assistant Professor').trim();
+      const assignedSubjects = (onboardingConfig.assignedSubjects || [])
+        .filter((s) => s && (s.subjectName || s.subjectCode))
+        .map((s) => ({
+          subjectName: String(s.subjectName || s.subjectCode).trim(),
+          subjectCode: String(s.subjectCode || 'SUB101').trim().toUpperCase(),
+          targetCourse: String(s.targetCourse || `B.Tech ${getDeptPrefix(dept)}`).trim(),
+          targetDepartment: String(s.targetDepartment || dept).trim(),
+          day: String(s.day || 'Monday').trim(),
+          time: String(s.time || '10:00 AM - 11:00 AM').trim(),
+          room: String(s.room || 'LH-301').trim(),
+        }));
+      const subjectNames = Array.from(new Set(assignedSubjects.map((s) => s.subjectName)));
+
+      const existingFac = (data.faculty || []).find(
+        (f) =>
+          f.id === linkedFacultyId ||
+          (f.email && f.email.toLowerCase() === targetUser.email.toLowerCase())
+      );
+
+      if (!existingFac) {
+        const newFac = {
+          id: linkedFacultyId,
+          name: targetUser.name,
+          designation,
+          department: dept,
+          subjects: subjectNames,
+          assignedSubjects,
+          officeHours: 'Mon & Wed, 3:00 PM – 4:30 PM',
+          cabin: `Academic Block - ${getDeptPrefix(dept)} Wing`,
+          email: targetUser.email,
+          phone: '+91 98000 00000',
+          experienceYears: 3,
+        };
+        updateCollection('faculty', (list) => [newFac, ...list]);
+      } else {
+        linkedFacultyId = existingFac.id;
+        updateCollection('faculty', (list) =>
+          list.map((f) =>
+            f.id === linkedFacultyId
+              ? { ...f, department: dept, designation, subjects: subjectNames, assignedSubjects }
+              : f
+          )
+        );
+      }
+
+      const newSlots = assignedSubjects.map((slotSpec, idx) => ({
+        id: `TT-${String(Date.now()).slice(-4)}${idx}`,
+        day: slotSpec.day,
+        time: slotSpec.time,
+        code: slotSpec.subjectCode,
+        subject: slotSpec.subjectName,
+        room: slotSpec.room,
+        faculty: targetUser.name,
+        facultyId: linkedFacultyId,
+        department: slotSpec.targetDepartment || dept,
+        targetCourse: slotSpec.targetCourse,
+        type: 'Lecture',
+      }));
+      if (newSlots.length > 0) {
+        updateCollection('timetable', (list) => [...list, ...newSlots]);
       }
     }
 
@@ -386,28 +727,66 @@ export function CampusProvider({ children }) {
         u.id === userId
           ? {
               ...u,
+              department: dept,
               status: 'Approved',
               ...(u.role === 'Student' ? { linkedStudentId } : {}),
+              ...(u.role === 'Faculty' ? { linkedFacultyId } : {}),
             }
           : u
       )
     );
 
-    syncRemote(campusApi.approveUser(userId)).then((remote) => {
-      if (remote?.ok && remote.user) {
-        updateCollection('users', (list) =>
-          (list || []).map((u) => (u.id === userId ? remote.user : u))
-        );
-        if (remote.student) {
-          updateCollection('students', (list) => {
-            const exists = list.some((s) => s.id === remote.student.id);
-            return exists
-              ? list.map((s) => (s.id === remote.student.id ? remote.student : s))
-              : [remote.student, ...list];
-          });
-        }
+    const remote = await syncRemote(campusApi.approveUser(userId, onboardingConfig));
+    if (remote?.ok && remote.user) {
+      updateCollection('users', (list) =>
+        (list || []).map((u) => (u.id === userId ? remote.user : u))
+      );
+      if (Array.isArray(remote.students)) {
+        updateCollection('students', remote.students);
+      } else if (remote.student) {
+        updateCollection('students', (list) => {
+          const exists = list.some((s) => s.id === remote.student.id);
+          return exists
+            ? list.map((s) => (s.id === remote.student.id ? remote.student : s))
+            : [remote.student, ...list];
+        });
       }
-    });
+      if (remote.faculty) {
+        updateCollection('faculty', (list) => {
+          const exists = list.some((f) => f.id === remote.faculty.id);
+          return exists
+            ? list.map((f) => (f.id === remote.faculty.id ? remote.faculty : f))
+            : [remote.faculty, ...list];
+        });
+      }
+      if (Array.isArray(remote.timetableSlots) && remote.timetableSlots.length > 0) {
+        updateCollection('timetable', (list) => {
+          const existingIds = new Set(remote.timetableSlots.map((s) => s.id));
+          const filtered = list.filter(
+            (s) =>
+              !existingIds.has(s.id) &&
+              !(
+                s.facultyId === remote.faculty?.id &&
+                remote.timetableSlots.some(
+                  (rs) => rs.day === s.day && rs.time === s.time && rs.code === s.code
+                )
+              )
+          );
+          return [...filtered, ...remote.timetableSlots];
+        });
+      }
+      if (Array.isArray(remote.fees) && remote.fees.length > 0) {
+        updateCollection('fees', (list) => {
+          const studentId = remote.student?.id;
+          const withoutOptimistic = studentId
+            ? list.filter((f) => f.studentId !== studentId)
+            : list;
+          return [...remote.fees, ...withoutOptimistic];
+        });
+      }
+    }
+
+    return { ok: true };
   };
 
   const rejectUserAccount = (userId) => {
@@ -496,23 +875,37 @@ export function CampusProvider({ children }) {
   };
 
   // Attendance bulk marking for a subject across students
-  const markBulkAttendance = (subjectCode, recordsByStudentId) => {
+  const markBulkAttendance = (subjectCode, recordsByStudentId, subjectName = '') => {
     updateCollection('students', (students) =>
       students.map((student) => {
         const mark = recordsByStudentId[student.id];
         if (!mark) return student;
-        const updatedAttendance = student.attendance.map((item) => {
-          if (item.code !== subjectCode) return item;
-          const nextTotal = item.total + 1;
-          const nextAttended = mark === 'Present' ? item.attended + 1 : item.attended;
-          const nextPercentage = Math.round((nextAttended / nextTotal) * 100);
-          return {
-            ...item,
-            attended: nextAttended,
-            total: nextTotal,
-            percentage: nextPercentage,
-          };
-        });
+        const hasSubject = (student.attendance || []).some((item) => item.code === subjectCode);
+        const updatedAttendance = hasSubject
+          ? student.attendance.map((item) => {
+              if (item.code !== subjectCode) return item;
+              const nextTotal = item.total + 1;
+              const nextAttended = mark === 'Present' ? item.attended + 1 : item.attended;
+              const nextPercentage = Math.round((nextAttended / nextTotal) * 100);
+              return {
+                ...item,
+                attended: nextAttended,
+                total: nextTotal,
+                percentage: nextPercentage,
+              };
+            })
+          : [
+              ...(student.attendance || []),
+              {
+                code: subjectCode,
+                subject: subjectName || subjectCode,
+                attended: mark === 'Present' ? 1 : 0,
+                total: 1,
+                percentage: mark === 'Present' ? 100 : 0,
+                weakUnit: null,
+                faculty: currentUser?.name || 'Faculty',
+              },
+            ];
         return { ...student, attendance: updatedAttendance };
       })
     );
@@ -520,6 +913,7 @@ export function CampusProvider({ children }) {
     syncRemote(
       campusApi.markBulkAttendance({
         subjectCode,
+        subjectName,
         markedBy: currentUser?.name || 'Faculty',
         recordsByStudentId,
       })
@@ -530,9 +924,13 @@ export function CampusProvider({ children }) {
     });
   };
 
-  // Assignments CRUD
+  // Assignments CRUD & Submissions/Grading
   const addAssignment = (item) => {
-    const created = { ...item, id: item.id || `ASG-${String(Date.now()).slice(-4)}` };
+    const created = {
+      ...item,
+      id: item.id || `ASG-${String(Date.now()).slice(-4)}`,
+      submissions: item.submissions || [],
+    };
     updateCollection('assignments', (list) => [created, ...list]);
     syncRemote(campusApi.createItem('assignments', created));
   };
@@ -543,6 +941,83 @@ export function CampusProvider({ children }) {
   const deleteAssignment = (id) => {
     updateCollection('assignments', (list) => list.filter((a) => a.id !== id));
     syncRemote(campusApi.deleteItem('assignments', id));
+  };
+
+  const submitAssignmentWork = async (assignmentId, submissionPayload) => {
+    const today = new Date().toISOString().slice(0, 10);
+    updateCollection('assignments', (list) =>
+      list.map((asg) => {
+        if (asg.id !== assignmentId) return asg;
+        const submissions = Array.isArray(asg.submissions) ? [...asg.submissions] : [];
+        const idx = submissions.findIndex((s) => s.studentId === submissionPayload.studentId);
+        const entry = {
+          ...submissionPayload,
+          submittedAt: today,
+          status: 'Submitted',
+          marks: null,
+          feedback: '',
+        };
+        if (idx >= 0) {
+          submissions[idx] = { ...submissions[idx], ...entry };
+        } else {
+          submissions.push(entry);
+        }
+        return { ...asg, submissions };
+      })
+    );
+
+    const remote = await syncRemote(campusApi.submitAssignment(assignmentId, submissionPayload));
+    if (remote?.ok && remote.item) {
+      updateCollection('assignments', (list) =>
+        list.map((a) => (a.id === assignmentId ? remote.item : a))
+      );
+    }
+    return remote || { ok: true };
+  };
+
+  const gradeAssignmentSubmission = async (assignmentId, gradePayload) => {
+    updateCollection('assignments', (list) =>
+      list.map((asg) => {
+        if (asg.id !== assignmentId) return asg;
+        const maxMarks = Number(asg.maxMarks) || 25;
+        const numericMarks = Math.min(maxMarks, Math.max(0, Number(gradePayload.marks) || 0));
+        const submissions = Array.isArray(asg.submissions) ? [...asg.submissions] : [];
+        const idx = submissions.findIndex((s) => s.studentId === gradePayload.studentId);
+        if (idx >= 0) {
+          submissions[idx] = {
+            ...submissions[idx],
+            status: 'Graded',
+            marks: numericMarks,
+            feedback: gradePayload.feedback || '',
+          };
+        } else {
+          submissions.push({
+            studentId: gradePayload.studentId,
+            studentName: gradePayload.studentName || 'Student',
+            studentEmail: gradePayload.studentEmail || '',
+            studentRoll: gradePayload.studentRoll || '',
+            department: gradePayload.department || '',
+            submittedAt: new Date().toISOString().slice(0, 10),
+            submissionNote: 'Evaluated by Faculty',
+            fileName: '',
+            fileType: '',
+            fileData: '',
+            status: 'Graded',
+            marks: numericMarks,
+            feedback: gradePayload.feedback || '',
+          });
+        }
+        return { ...asg, submissions };
+      })
+    );
+
+    const remote = await syncRemote(campusApi.gradeAssignment(assignmentId, gradePayload));
+    if (remote?.ok && remote.item) {
+      updateCollection('assignments', (list) =>
+        list.map((a) => (a.id === assignmentId ? remote.item : a))
+      );
+    }
+    return remote || { ok: true };
   };
 
   // Study Materials CRUD
@@ -646,6 +1121,10 @@ export function CampusProvider({ children }) {
     activeStudentId,
     setActiveStudentId,
     activeStudent,
+    currentFaculty,
+    facultyDepartments,
+    facultySubjects,
+    visibleStudents,
     pendingUsers,
     backendConnected,
     backendStatus,
@@ -674,6 +1153,8 @@ export function CampusProvider({ children }) {
     addAssignment,
     updateAssignment,
     deleteAssignment,
+    submitAssignmentWork,
+    gradeAssignmentSubmission,
     // Study Material
     addStudyMaterial,
     updateStudyMaterial,
