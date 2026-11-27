@@ -1,0 +1,316 @@
+import { useState } from 'react';
+import {
+  CheckCircle2,
+  CreditCard,
+  IndianRupee,
+  Plus,
+  Receipt,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { useCampus } from '../context/CampusContext';
+
+export default function FeesPage() {
+  const { data, activeRole, activeStudent, addFee, updateFee } = useCampus();
+  const [modalOpen, setModalOpen] = useState(false);
+  const [lastPaidMsg, setLastPaidMsg] = useState('');
+
+  const [form, setForm] = useState({
+    title: '',
+    category: 'Academic',
+    amount: '',
+    dueDate: '2026-12-20',
+  });
+
+  const isAdmin = activeRole === 'admin';
+
+  const totalFee = data.fees.reduce((sum, f) => sum + Number(f.amount || 0), 0);
+  const totalPaid = data.fees
+    .filter((f) => f.status === 'Paid')
+    .reduce((sum, f) => sum + Number(f.amount || 0), 0);
+  const pendingBalance = totalFee - totalPaid;
+
+  const handlePayDemo = (fee) => {
+    const receiptNo = `RCPT-${Math.floor(10000 + Math.random() * 90000)}`;
+    const today = new Date().toISOString().slice(0, 10);
+    updateFee(fee.id, {
+      status: 'Paid',
+      paidDate: today,
+      receiptNo,
+    });
+    setLastPaidMsg(
+      `Payment of ₹${fee.amount.toLocaleString('en-IN')} succeeded for "${fee.title}". Receipt ${receiptNo} generated.`
+    );
+  };
+
+  const handleAddFee = (e) => {
+    e.preventDefault();
+    if (!form.title.trim() || !form.amount) return;
+    addFee({
+      studentId: activeStudent?.id || 'STU-101',
+      title: form.title,
+      category: form.category,
+      amount: Number(form.amount) || 0,
+      dueDate: form.dueDate,
+      paidDate: null,
+      status: 'Pending',
+      receiptNo: null,
+    });
+    setForm({
+      title: '',
+      category: 'Academic',
+      amount: '',
+      dueDate: '2026-12-20',
+    });
+    setModalOpen(false);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Summary Cards */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              Total Semester Fee
+            </span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+              <Wallet className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="mt-2 text-2xl font-bold text-slate-900">
+            ₹{totalFee.toLocaleString('en-IN')}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {activeStudent?.name} ({activeStudent?.roll})
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              Total Paid
+            </span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+              <CheckCircle2 className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="mt-2 text-2xl font-bold text-emerald-700">
+            ₹{totalPaid.toLocaleString('en-IN')}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {data.fees.filter((f) => f.status === 'Paid').length} receipts issued
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              Pending Balance
+            </span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+              <IndianRupee className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="mt-2 text-2xl font-bold text-amber-700">
+            ₹{pendingBalance.toLocaleString('en-IN')}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {data.fees.filter((f) => f.status === 'Pending').length} pending items
+          </p>
+        </div>
+      </div>
+
+      {lastPaidMsg && (
+        <div className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+          <span>{lastPaidMsg}</span>
+        </div>
+      )}
+
+      {/* Ledger Table */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+        <div className="flex flex-col justify-between gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              Itemized Fee Ledger &amp; Receipts
+            </h2>
+            <p className="text-xs text-slate-500">
+              Clear pending dues instantly in demo mode or add fee entries as Admin
+            </p>
+          </div>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+            >
+              <Plus className="h-4 w-4" />
+              Add Fee Record
+            </button>
+          )}
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+              <tr>
+                <th className="px-5 py-3">Fee Head</th>
+                <th className="px-5 py-3">Category</th>
+                <th className="px-5 py-3">Due Date</th>
+                <th className="px-5 py-3">Receipt</th>
+                <th className="px-5 py-3">Amount</th>
+                <th className="px-5 py-3">Status</th>
+                <th className="px-5 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {data.fees.map((fee) => (
+                <tr key={fee.id} className="hover:bg-slate-50/60">
+                  <td className="px-5 py-3.5 font-semibold text-slate-900">{fee.title}</td>
+                  <td className="px-5 py-3.5 text-slate-600">{fee.category}</td>
+                  <td className="px-5 py-3.5 text-slate-600">{fee.dueDate}</td>
+                  <td className="px-5 py-3.5 font-mono text-slate-600">
+                    {fee.receiptNo ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-700">
+                        <Receipt className="h-3.5 w-3.5" />
+                        {fee.receiptNo}
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td className="px-5 py-3.5 font-bold text-slate-900">
+                    ₹{Number(fee.amount).toLocaleString('en-IN')}
+                  </td>
+                  <td className="px-5 py-3.5">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        fee.status === 'Paid'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-amber-50 text-amber-700'
+                      }`}
+                    >
+                      {fee.status}
+                    </span>
+                  </td>
+                  <td className="px-5 py-3.5 text-right">
+                    {fee.status === 'Pending' ? (
+                      <button
+                        type="button"
+                        onClick={() => handlePayDemo(fee)}
+                        className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                      >
+                        <CreditCard className="h-3.5 w-3.5" />
+                        Pay Now (Demo)
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-slate-400">
+                        Paid {fee.paidDate}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Add Fee Record Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">Add Fee Record</h3>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddFee} className="space-y-3.5">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Fee Title *
+                </label>
+                <input
+                  required
+                  type="text"
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  placeholder="e.g. Industrial Visit & Workshop Fee"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Category
+                  </label>
+                  <select
+                    value={form.category}
+                    onChange={(e) => setForm({ ...form, category: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="Academic">Academic</option>
+                    <option value="Hostel">Hostel</option>
+                    <option value="Examination">Examination</option>
+                    <option value="Transport">Transport</option>
+                    <option value="Activity">Activity</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Amount (₹) *
+                  </label>
+                  <input
+                    required
+                    type="number"
+                    min="1"
+                    value={form.amount}
+                    onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                    placeholder="2500"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Due Date
+                </label>
+                <input
+                  type="date"
+                  value={form.dueDate}
+                  onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                >
+                  Add Fee Entry
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
