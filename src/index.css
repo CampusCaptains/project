@@ -1,7 +1,153 @@
 @import "tailwindcss";
 
+/* ─── Custom font families ─────────────────────────────────────────────────── */
 @layer base {
+  :root {
+    --font-heading: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    --font-body: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', 'Fira Mono', monospace;
+
+    /* Brand palette */
+    --color-brand-indigo: #1E3A8A;
+    --color-brand-indigo-mid: #3730A3;
+    --color-brand-teal: #0D9488;
+    --color-surface: #FFFFFF;
+    --color-canvas: #F1F5F9;
+    --color-border: #E2E8F0;
+  }
+
+  html {
+    font-family: var(--font-body);
+    background-color: var(--color-canvas);
+    color: #0F172A;
+  }
+
   body {
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-body);
+    background-color: var(--color-canvas);
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-heading);
+    font-weight: 700;
+  }
+
+  code, pre, .font-mono, [class*="mono"] {
+    font-family: var(--font-mono);
+  }
+}
+
+/* ─── App canvas – subtle cool radial gradient ─────────────────────────────── */
+@layer base {
+  #root {
+    min-height: 100vh;
+  }
+
+  /* Public / auth views get a mesh gradient background */
+  .public-canvas {
+    background-color: #EEF2FF;
+    background-image:
+      radial-gradient(ellipse 80% 60% at 10% 0%, rgba(99, 102, 241, 0.12) 0%, transparent 60%),
+      radial-gradient(ellipse 60% 50% at 90% 100%, rgba(13, 148, 136, 0.10) 0%, transparent 55%),
+      radial-gradient(ellipse 50% 40% at 50% 50%, rgba(30, 58, 138, 0.06) 0%, transparent 70%);
+    min-height: 100vh;
+  }
+
+  .auth-canvas {
+    background-color: #EEF2FF;
+    background-image:
+      radial-gradient(ellipse 100% 80% at 0% 0%, rgba(99, 102, 241, 0.14) 0%, transparent 55%),
+      radial-gradient(ellipse 70% 60% at 100% 100%, rgba(13, 148, 136, 0.11) 0%, transparent 55%);
+    min-height: 100vh;
+  }
+}
+
+/* ─── Utility helpers ───────────────────────────────────────────────────────── */
+@layer utilities {
+  .font-heading { font-family: var(--font-heading); }
+  .font-body    { font-family: var(--font-body); }
+  .font-code    { font-family: var(--font-mono); }
+
+  /* Elevated card surface */
+  .card {
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 1rem;
+    box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.07), 0 1px 2px -1px rgba(15, 23, 42, 0.07);
+  }
+
+  .card-hover {
+    transition: box-shadow 0.15s ease, transform 0.15s ease;
+  }
+  .card-hover:hover {
+    box-shadow: 0 4px 16px 0 rgba(30, 58, 138, 0.10), 0 1px 4px 0 rgba(15, 23, 42, 0.08);
+    transform: translateY(-1px);
+  }
+
+  /* Brand gradient text */
+  .text-brand-gradient {
+    background: linear-gradient(135deg, #1E3A8A 0%, #3730A3 50%, #0D9488 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  /* Pill badge variants */
+  .badge-indigo {
+    background-color: #EEF2FF;
+    color: #3730A3;
+    border: 1px solid #C7D2FE;
+    padding: 0.125rem 0.625rem;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+  }
+  .badge-teal {
+    background-color: #F0FDFA;
+    color: #0F766E;
+    border: 1px solid #99F6E4;
+    padding: 0.125rem 0.625rem;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+  }
+  .badge-amber {
+    background-color: #FFFBEB;
+    color: #92400E;
+    border: 1px solid #FDE68A;
+    padding: 0.125rem 0.625rem;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+  }
+  .badge-rose {
+    background-color: #FFF1F2;
+    color: #9F1239;
+    border: 1px solid #FECDD3;
+    padding: 0.125rem 0.625rem;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+  }
+  .badge-emerald {
+    background-color: #F0FDF4;
+    color: #166534;
+    border: 1px solid #BBF7D0;
+    padding: 0.125rem 0.625rem;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    font-weight: 600;
+  }
+
+  /* Table row interactive */
+  .table-row-clickable {
+    cursor: pointer;
+    transition: background-color 0.1s ease;
+  }
+  .table-row-clickable:hover {
+    background-color: #F8FAFF;
+  }
+  .table-row-clickable:active {
+    background-color: #EEF2FF;
   }
 }
