@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   AlertCircle,
+  BadgeCheck,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -14,13 +15,169 @@ import {
   LogOut,
   Mail,
   ShieldCheck,
+  Sparkles,
   UserCheck,
   UserPlus,
+  X,
   XCircle,
 } from 'lucide-react';
 import { useCampus } from '../context/CampusContext';
 import ApproveAccountModal from '../components/ApproveAccountModal';
 import { ACADEMIC_DEPARTMENTS } from '../utils/academicStructure';
+
+function getDeptPrefix(dept) {
+  const d = String(dept || '').toLowerCase();
+  if (d.includes('information')) return 'IT';
+  if (d.includes('electron')) return 'EC';
+  if (d.includes('mechan')) return 'ME';
+  if (d.includes('civil')) return 'CE';
+  return 'CS';
+}
+
+function CredentialSwapModal({ user, onClose, onSave }) {
+  const [instituteEmail, setInstituteEmail] = useState(user?.instituteEmail || '');
+  const [enrollmentNumber, setEnrollmentNumber] = useState(user?.enrollmentNumber || '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  if (!user) return null;
+
+  const personalEmail = user.personalEmail || user.email || '';
+
+  const handleAutoSuggest = () => {
+    const slug = String(user.name || 'user')
+      .toLowerCase()
+      .replace(/^(dr\.|prof\.)\s*/i, '')
+      .trim()
+      .replace(/[^a-z0-9]+/g, '.');
+    const prefix = getDeptPrefix(user.department);
+    const suffix = String(user.id || '').replace(/\D/g, '') || '101';
+    if (!instituteEmail.trim()) {
+      setInstituteEmail(`${slug}@smartcampus.edu.in`);
+    }
+    if (!enrollmentNumber.trim()) {
+      setEnrollmentNumber(
+        user.role === 'Faculty' ? `FAC2026${prefix}${suffix}` : `${prefix}2026${suffix}`
+      );
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      const res = await onSave(user.id, {
+        instituteEmail: instituteEmail.trim().toLowerCase(),
+        enrollmentNumber: enrollmentNumber.trim(),
+      });
+      if (!res?.ok) {
+        setError(res?.message || 'Failed to update credentials.');
+        return;
+      }
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+        <div className="mb-4 flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              Post-Approval Credential Swap
+            </h3>
+            <p className="text-xs text-slate-500">
+              {user.name} ({user.id}) • {user.role}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {error && (
+          <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="rounded-xl bg-slate-50 p-3 text-xs">
+            <p className="font-semibold text-slate-500">Registered Personal Email</p>
+            <p className="mt-0.5 font-mono text-slate-800">{personalEmail}</p>
+          </div>
+
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-700">Institute Credentials</span>
+            <button
+              type="button"
+              onClick={handleAutoSuggest}
+              className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+            >
+              <Sparkles className="h-3 w-3" />
+              Auto-Suggest
+            </button>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Institute Email
+            </label>
+            <input
+              type="email"
+              value={instituteEmail}
+              onChange={(e) => setInstituteEmail(e.target.value)}
+              placeholder="e.g. ananya.rao@smartcampus.edu.in"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Enrollment / Employee Number
+            </label>
+            <input
+              type="text"
+              value={enrollmentNumber}
+              onChange={(e) => setEnrollmentNumber(e.target.value)}
+              placeholder="e.g. CS2026101"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2.5 text-[11px] text-amber-900">
+            <strong>Login Enforcement:</strong> As soon as Institute Email and/or Enrollment Number are assigned, personal-email sign-in is disabled for this account. Clearing both restores personal-email sign-in.
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+            >
+              <BadgeCheck className="h-3.5 w-3.5" />
+              {busy ? 'Saving...' : 'Save Credentials'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
 
 const DEMO_CREDENTIALS = [
   {
@@ -50,11 +207,13 @@ export default function LoginPortal({ onNavigate }) {
     backendConnected,
     loginWithCredentials,
     registerNewAccount,
+    updateUserCredentials,
     rejectUserAccount,
     logout,
   } = useCampus();
 
   const [approvingUser, setApprovingUser] = useState(null);
+  const [credentialUser, setCredentialUser] = useState(null);
 
   const [tab, setTab] = useState('signin'); // 'signin' | 'register'
   const [loginId, setLoginId] = useState('');
@@ -140,7 +299,8 @@ export default function LoginPortal({ onNavigate }) {
               </div>
               <p className="mt-1 text-xs text-slate-500">
                 ID: <span className="font-mono font-semibold text-slate-700">{currentUser.id}</span> •{' '}
-                {currentUser.email}
+                {currentUser.instituteEmail || currentUser.email}
+                {currentUser.enrollmentNumber ? ` • Enroll: ${currentUser.enrollmentNumber}` : ''}
                 {currentUser.department ? ` • ${currentUser.department}` : ''}
               </p>
             </div>
@@ -176,7 +336,7 @@ export default function LoginPortal({ onNavigate }) {
                 <thead className="bg-slate-50 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
                   <tr>
                     <th className="px-4 py-3">User</th>
-                    <th className="px-4 py-3">ID / Email</th>
+                    <th className="px-4 py-3">Credentials &amp; Login Mode</th>
                     <th className="px-4 py-3">Role</th>
                     <th className="px-4 py-3">Department</th>
                     <th className="px-4 py-3">Status</th>
@@ -184,66 +344,100 @@ export default function LoginPortal({ onNavigate }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {(data.users || []).map((user) => (
-                    <tr key={user.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-semibold text-slate-900">{user.name}</td>
-                      <td className="px-4 py-3 text-slate-600">
-                        <span className="font-mono text-[11px] font-semibold text-slate-700">
-                          {user.id}
-                        </span>
-                        <span className="block text-[11px] text-slate-400">{user.email}</span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                          {user.role}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        {user.department || '—'}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                            user.status === 'Approved'
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : user.status === 'Pending'
-                              ? 'bg-amber-50 text-amber-700'
-                              : 'bg-rose-50 text-rose-700'
-                          }`}
-                        >
-                          {user.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {user.isMainAdmin ? (
-                          <span className="text-[11px] font-medium text-slate-400">
-                            Main Admin
+                  {(data.users || []).map((user) => {
+                    const hasSwapped = Boolean(
+                      (user.instituteEmail && user.instituteEmail.trim()) ||
+                        (user.enrollmentNumber && user.enrollmentNumber.trim())
+                    );
+                    const personalEmail = user.personalEmail || user.email;
+                    return (
+                      <tr key={user.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3 font-semibold text-slate-900">{user.name}</td>
+                        <td className="px-4 py-3 text-slate-600">
+                          <span className="font-mono text-[11px] font-semibold text-slate-700">
+                            {user.id}
                           </span>
-                        ) : user.status === 'Pending' ? (
-                          <div className="inline-flex items-center gap-1.5">
+                          {user.enrollmentNumber && (
+                            <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-700">
+                              {user.enrollmentNumber}
+                            </span>
+                          )}
+                          {user.instituteEmail ? (
+                            <span className="block text-[11px] font-medium text-emerald-700">
+                              Inst: {user.instituteEmail}
+                            </span>
+                          ) : (
+                            <span className="block text-[11px] text-slate-400">
+                              {personalEmail}
+                            </span>
+                          )}
+                          {hasSwapped && personalEmail && personalEmail !== user.instituteEmail && (
+                            <span className="block text-[10px] text-amber-700">
+                              Personal ({personalEmail}) disabled for login
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                            {user.role}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">
+                          {user.department || '—'}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                              user.status === 'Approved'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : user.status === 'Pending'
+                                ? 'bg-amber-50 text-amber-700'
+                                : 'bg-rose-50 text-rose-700'
+                            }`}
+                          >
+                            {user.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          {user.isMainAdmin ? (
+                            <span className="text-[11px] font-medium text-slate-400">
+                              Main Admin
+                            </span>
+                          ) : user.status === 'Pending' ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setApprovingUser(user)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                              >
+                                <CheckCircle2 className="h-3 w-3" />
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => rejectUserAccount(user.id)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                              >
+                                <XCircle className="h-3 w-3" />
+                                Reject
+                              </button>
+                            </div>
+                          ) : user.status === 'Approved' ? (
                             <button
                               type="button"
-                              onClick={() => setApprovingUser(user)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                              onClick={() => setCredentialUser(user)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
                             >
-                              <CheckCircle2 className="h-3 w-3" />
-                              Approve
+                              <KeyRound className="h-3 w-3" />
+                              {hasSwapped ? 'Update IDs' : 'Assign IDs'}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => rejectUserAccount(user.id)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
-                            >
-                              <XCircle className="h-3 w-3" />
-                              Reject
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400">Reviewed</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                          ) : (
+                            <span className="text-[11px] text-slate-400">Rejected</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -262,6 +456,14 @@ export default function LoginPortal({ onNavigate }) {
           <ApproveAccountModal
             applicant={approvingUser}
             onClose={() => setApprovingUser(null)}
+          />
+        )}
+
+        {credentialUser && (
+          <CredentialSwapModal
+            user={credentialUser}
+            onClose={() => setCredentialUser(null)}
+            onSave={updateUserCredentials}
           />
         )}
       </div>
@@ -359,7 +561,7 @@ export default function LoginPortal({ onNavigate }) {
 
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    User ID or Email
+                    Institute Email, Enrollment No., or User ID
                   </label>
                   <div className="relative">
                     <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -368,7 +570,7 @@ export default function LoginPortal({ onNavigate }) {
                       type="text"
                       value={loginId}
                       onChange={(e) => setLoginId(e.target.value)}
-                      placeholder="e.g. aarav@campus.edu or STU-101"
+                      placeholder="e.g. aarav@campus.edu, CS202611, or STU-101"
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-3 pl-9 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-100 focus:outline-none"
                     />
                   </div>

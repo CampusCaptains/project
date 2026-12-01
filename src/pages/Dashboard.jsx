@@ -7,9 +7,11 @@ import {
   CalendarDays,
   CheckCircle2,
   ClipboardList,
+  Database,
   GraduationCap,
   IndianRupee,
   Lock,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   UserCheck,
@@ -19,6 +21,7 @@ import {
 } from 'lucide-react';
 import { departmentsMatch, useCampus } from '../context/CampusContext';
 import ApproveAccountModal from '../components/ApproveAccountModal';
+import { BulkSeedStudentsModal, SemesterRolloverModal } from '../components/AdminAcademicOpsModals';
 import {
   ACADEMIC_DEPARTMENTS,
   ALL_CLASSES,
@@ -74,7 +77,17 @@ function AccessDenied({ feature }) {
 // ─────────────────────────────────────────────────────────────────────────────
 // ADMIN DASHBOARD
 // ─────────────────────────────────────────────────────────────────────────────
-function AdminDashboard({ data, pendingUsers, onNavigate, rejectUserAccount, setApprovingUser }) {
+function AdminDashboard({
+  data,
+  academicTerm,
+  rolloverHistory,
+  pendingUsers,
+  onNavigate,
+  rejectUserAccount,
+  setApprovingUser,
+  onOpenRollover,
+  onOpenBulkSeed,
+}) {
   const totalStudents = data.students.length;
   const totalFaculty  = data.faculty.length;
   const openComplaints = data.complaints.filter((c) => c.status !== 'Resolved').length;
@@ -135,20 +148,41 @@ function AdminDashboard({ data, pendingUsers, onNavigate, rejectUserAccount, set
             Full institutional access · {ACADEMIC_DEPARTMENTS.length} Departments · {ALL_COURSES.length} Courses · {ALL_CLASSES.length} Active Classes
           </p>
         </div>
-        {pendingUsers.length > 0 && (
-          <div className="flex items-center gap-2 rounded-xl bg-amber-50 px-4 py-2 ring-1 ring-amber-200">
-            <span className="font-heading text-sm font-bold text-amber-800">
-              {pendingUsers.length} pending approval{pendingUsers.length > 1 ? 's' : ''}
-            </span>
-            <button
-              type="button"
-              onClick={() => onNavigate('login')}
-              className="ml-1 rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700"
-            >
-              Review
-            </button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-100">
+            Term: {academicTerm}
+          </span>
+          <button
+            type="button"
+            onClick={onOpenRollover}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Semester Roll-Over{rolloverHistory?.length ? ` (${rolloverHistory.length})` : ''}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenBulkSeed}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700"
+          >
+            <Database className="h-3.5 w-3.5" />
+            Seed ~300 Students
+          </button>
+          {pendingUsers.length > 0 && (
+            <div className="flex items-center gap-2 rounded-xl bg-amber-50 px-4 py-2 ring-1 ring-amber-200">
+              <span className="font-heading text-sm font-bold text-amber-800">
+                {pendingUsers.length} pending approval{pendingUsers.length > 1 ? 's' : ''}
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate('login')}
+                className="ml-1 rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700"
+              >
+                Review
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* KPIs */}
@@ -646,6 +680,8 @@ function StudentDashboard({ data, currentUser, activeStudent, onNavigate, onOpen
 export default function Dashboard({ onNavigate, onOpenCopilot }) {
   const {
     data,
+    academicTerm,
+    rolloverHistory,
     currentUser,
     activeRole,
     activeStudent,
@@ -657,16 +693,22 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
   } = useCampus();
 
   const [approvingUser, setApprovingUser] = useState(null);
+  const [rolloverOpen, setRolloverOpen] = useState(false);
+  const [bulkSeedOpen, setBulkSeedOpen] = useState(false);
 
   if (activeRole === 'admin') {
     return (
       <>
         <AdminDashboard
           data={data}
+          academicTerm={academicTerm}
+          rolloverHistory={rolloverHistory}
           pendingUsers={pendingUsers}
           onNavigate={onNavigate}
           rejectUserAccount={rejectUserAccount}
           setApprovingUser={setApprovingUser}
+          onOpenRollover={() => setRolloverOpen(true)}
+          onOpenBulkSeed={() => setBulkSeedOpen(true)}
         />
         {approvingUser && (
           <ApproveAccountModal
@@ -674,6 +716,14 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
             onClose={() => setApprovingUser(null)}
           />
         )}
+        <SemesterRolloverModal
+          open={rolloverOpen}
+          onClose={() => setRolloverOpen(false)}
+        />
+        <BulkSeedStudentsModal
+          open={bulkSeedOpen}
+          onClose={() => setBulkSeedOpen(false)}
+        />
       </>
     );
   }

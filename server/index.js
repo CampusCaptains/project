@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const cors = require('cors');
 const dotenv = require('dotenv');
 const path = require('path');
+const { generateBulkStudents } = require('./seedGenerator');
 
 dotenv.config({ path: path.join(__dirname, '.env') });
 
@@ -26,6 +27,9 @@ const userSchema = new mongoose.Schema(
     id: { type: String, required: true, unique: true, index: true },
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    personalEmail: { type: String, default: '', lowercase: true, trim: true },
+    instituteEmail: { type: String, default: '', lowercase: true, trim: true },
+    enrollmentNumber: { type: String, default: '', trim: true },
     password: { type: String, required: true },
     role: { type: String, enum: ['Admin', 'Student', 'Faculty'], default: 'Student' },
     status: { type: String, enum: ['Approved', 'Pending', 'Rejected'], default: 'Pending' },
@@ -66,11 +70,18 @@ const studentSchema = new mongoose.Schema(
     id: { type: String, required: true, unique: true, index: true },
     name: { type: String, required: true, trim: true },
     roll: { type: String, required: true, trim: true },
+    enrollmentNumber: { type: String, default: '', trim: true },
     department: { type: String, default: 'Computer Science' },
+    course: { type: String, default: '' },
     courseSemester: { type: String, default: 'B.Tech CS - Sem 5' },
     semester: { type: Number, default: 5 },
+    batch: { type: String, default: '' },
     section: { type: String, default: 'A' },
+    status: { type: String, enum: ['Active', 'Graduated', 'On Leave', 'Inactive'], default: 'Active' },
+    graduatedAt: { type: String, default: '' },
     email: { type: String, default: '', lowercase: true, trim: true },
+    personalEmail: { type: String, default: '', lowercase: true, trim: true },
+    instituteEmail: { type: String, default: '', lowercase: true, trim: true },
     phone: { type: String, default: '' },
     cgpa: { type: Number, default: 8.0 },
     mentor: { type: String, default: '' },
@@ -102,11 +113,15 @@ const facultySchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     designation: { type: String, default: 'Assistant Professor' },
     department: { type: String, default: 'Computer Science' },
+    status: { type: String, enum: ['Active', 'On Leave', 'Inactive'], default: 'Active' },
     subjects: { type: [String], default: [] },
     assignedSubjects: { type: [assignedSubjectSubSchema], default: [] },
     officeHours: { type: String, default: '' },
     cabin: { type: String, default: '' },
     email: { type: String, default: '', lowercase: true, trim: true },
+    personalEmail: { type: String, default: '', lowercase: true, trim: true },
+    instituteEmail: { type: String, default: '', lowercase: true, trim: true },
+    employeeId: { type: String, default: '', trim: true },
     phone: { type: String, default: '' },
     experienceYears: { type: Number, default: 1 },
   },
@@ -126,7 +141,11 @@ const timetableSlotSchema = new mongoose.Schema(
     department: { type: String, default: 'Computer Science' },
     targetCourse: { type: String, default: '' },
     semester: { type: Number },
+    batch: { type: String, default: '' },
+    section: { type: String, default: '' },
     type: { type: String, default: 'Lecture' },
+    hasConflictOverride: { type: Boolean, default: false },
+    overrideReason: { type: String, default: '' },
   },
   { versionKey: false, toJSON: { transform: cleanJsonTransform } }
 );
@@ -143,9 +162,19 @@ const assignmentSubmissionSubSchema = new mongoose.Schema(
     fileName: { type: String, default: '' },
     fileType: { type: String, default: '' },
     fileData: { type: String, default: '' },
-    status: { type: String, enum: ['Submitted', 'Graded'], default: 'Submitted' },
+    status: { type: String, enum: ['Pending', 'Submitted', 'Graded'], default: 'Submitted' },
     marks: { type: Number, default: null },
+    grade: { type: String, default: '' },
     feedback: { type: String, default: '' },
+    gradedAt: { type: String, default: '' },
+    gradedBy: { type: String, default: '' },
+    hardCopyStatus: {
+      type: String,
+      enum: ['Not Required', 'Pending Hard Copy', 'Submitted Hard Copy', 'Verified'],
+      default: 'Not Required',
+    },
+    hardCopyReceivedDate: { type: String, default: '' },
+    hardCopyNotes: { type: String, default: '' },
   },
   { _id: false }
 );
@@ -164,6 +193,7 @@ const assignmentSchema = new mongoose.Schema(
     status: { type: String, enum: ['Pending', 'Submitted', 'Graded'], default: 'Pending' },
     marks: { type: Number, default: null },
     maxMarks: { type: Number, default: 25 },
+    hardCopyRequired: { type: Boolean, default: false },
     faculty: { type: String, default: '' },
     createdBy: { type: String, default: '' },
     createdById: { type: String, default: '' },
@@ -280,6 +310,28 @@ const attendanceRecordSchema = new mongoose.Schema(
   { versionKey: false, toJSON: { transform: cleanJsonTransform } }
 );
 
+const rolloverSnapshotSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true, unique: true, index: true },
+    createdAt: { type: String, required: true },
+    label: { type: String, default: '' },
+    mode: { type: String, default: 'odd-to-even' },
+    academicTermBefore: { type: String, default: 'Odd Semester' },
+    academicTermAfter: { type: String, default: 'Even Semester' },
+    summary: { type: mongoose.Schema.Types.Mixed, default: {} },
+    studentsSnapshot: { type: [mongoose.Schema.Types.Mixed], default: [] },
+  },
+  { versionKey: false, toJSON: { transform: cleanJsonTransform } }
+);
+
+const systemSettingSchema = new mongoose.Schema(
+  {
+    key: { type: String, required: true, unique: true, index: true },
+    value: { type: mongoose.Schema.Types.Mixed },
+  },
+  { versionKey: false, toJSON: { transform: cleanJsonTransform } }
+);
+
 const User = mongoose.model('User', userSchema);
 const Student = mongoose.model('Student', studentSchema);
 const Faculty = mongoose.model('Faculty', facultySchema);
@@ -291,6 +343,8 @@ const FeeRecord = mongoose.model('FeeRecord', feeRecordSchema);
 const Notice = mongoose.model('Notice', noticeSchema);
 const Complaint = mongoose.model('Complaint', complaintSchema);
 const AttendanceRecord = mongoose.model('AttendanceRecord', attendanceRecordSchema);
+const RolloverSnapshot = mongoose.model('RolloverSnapshot', rolloverSnapshotSchema);
+const SystemSetting = mongoose.model('SystemSetting', systemSettingSchema);
 
 // ---------------- SEED DATA ----------------
 
@@ -1136,6 +1190,28 @@ async function ensureSeeded() {
   return seedPromise;
 }
 
+async function getAcademicTermSetting() {
+  const doc = await SystemSetting.findOne({ key: 'academicTerm' });
+  return doc?.value || 'Odd Semester';
+}
+
+async function getRolloverHistoryMeta() {
+  const snaps = await RolloverSnapshot.find().sort({ createdAt: -1 });
+  return snaps.map((s) => {
+    const plain = typeof s.toJSON === 'function' ? s.toJSON() : s;
+    return {
+      id: plain.id,
+      createdAt: plain.createdAt,
+      label: plain.label,
+      mode: plain.mode,
+      academicTermBefore: plain.academicTermBefore,
+      academicTermAfter: plain.academicTermAfter,
+      summary: plain.summary,
+      snapshotCount: Array.isArray(plain.studentsSnapshot) ? plain.studentsSnapshot.length : 0,
+    };
+  });
+}
+
 async function getBootstrapPayload() {
   const [
     users,
@@ -1149,6 +1225,8 @@ async function getBootstrapPayload() {
     notices,
     complaints,
     attendanceRecords,
+    academicTerm,
+    rolloverHistory,
   ] = await Promise.all([
     User.find(),
     Student.find(),
@@ -1161,6 +1239,8 @@ async function getBootstrapPayload() {
     Notice.find(),
     Complaint.find(),
     AttendanceRecord.find(),
+    getAcademicTermSetting(),
+    getRolloverHistoryMeta(),
   ]);
 
   return {
@@ -1175,6 +1255,8 @@ async function getBootstrapPayload() {
     notices,
     complaints,
     attendanceRecords,
+    academicTerm,
+    rolloverHistory,
   };
 }
 
@@ -1305,6 +1387,174 @@ function parseSlotStartMinutes(timeStr = '') {
   if (meridiem === 'PM' && hours < 12) hours += 12;
   if (meridiem === 'AM' && hours === 12) hours = 0;
   return hours * 60 + mins;
+}
+
+const MAX_SEMESTER_BY_COURSE = {
+  'B.Tech Computer Science': 8,
+  'B.Tech Information Technology': 8,
+  'B.Tech Electronics & Comm.': 8,
+  'B.Tech Electrical Engineering': 8,
+  'B.Tech Mechanical Engineering': 8,
+  'B.Tech Mechatronics': 8,
+  'B.Tech Civil Engineering': 8,
+  'M.Tech AI & Machine Learning': 4,
+  'M.Tech Embedded Systems': 4,
+  'M.Tech CAD/CAM & Robotics': 4,
+  'M.Tech Structural Engineering': 4,
+  BCA: 6,
+  MCA: 6,
+  'B.Sc Data Science': 6,
+  'Diploma Civil Engineering': 6,
+};
+
+function getMaxSemesterForCourse(course = '') {
+  if (MAX_SEMESTER_BY_COURSE[course]) return MAX_SEMESTER_BY_COURSE[course];
+  const lower = String(course || '').toLowerCase();
+  if (lower.includes('m.tech')) return 4;
+  if (lower.includes('bca') || lower.includes('mca') || lower.includes('b.sc') || lower.includes('diploma')) return 6;
+  return 8;
+}
+
+function parseSingleTimeMinutes(part = '', fallbackMeridiem = '') {
+  const m = String(part).trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+  if (!m) return null;
+  let hours = Number(m[1]);
+  const mins = Number(m[2]);
+  const meridiem = (m[3] || fallbackMeridiem || '').toUpperCase();
+  if (meridiem === 'PM' && hours < 12) hours += 12;
+  if (meridiem === 'AM' && hours === 12) hours = 0;
+  return hours * 60 + mins;
+}
+
+function parseTimeRangeMinutes(timeStr = '') {
+  const raw = String(timeStr || '').trim();
+  if (!raw) return null;
+  const parts = raw.split(/\s*(?:-|–|—|\bto\b)\s*/i).filter(Boolean);
+  if (parts.length >= 2) {
+    const startMatch = parts[0].match(/(AM|PM)/i);
+    const endMatch = parts[1].match(/(AM|PM)/i);
+    const start = parseSingleTimeMinutes(parts[0], endMatch ? endMatch[1] : '');
+    let end = parseSingleTimeMinutes(parts[1], startMatch ? startMatch[1] : '');
+    if (start !== null && end !== null) {
+      if (end <= start && !endMatch && end + 12 * 60 > start) {
+        end += 12 * 60;
+      }
+      if (end > start) return { start, end };
+    }
+  }
+  const singleStart = parseSingleTimeMinutes(raw);
+  if (singleStart !== null) {
+    return { start: singleStart, end: singleStart + 60 };
+  }
+  return null;
+}
+
+function normalizeBatchValue(batch = '', section = '') {
+  const b = String(batch || '').trim().toLowerCase();
+  const s = String(section || '').trim().toLowerCase();
+  if (b === 'all' || b === 'all batches') return '';
+  if (b.includes('batch a') || b === 'odd' || b === 'a') return 'odd';
+  if (b.includes('batch b') || b === 'even' || b === 'b') return 'even';
+  return b || s || '';
+}
+
+function detectTimetableConflicts(candidate, existingSlots = [], excludeId = null) {
+  if (!candidate || !candidate.day || !candidate.time) return [];
+  const candDay = String(candidate.day).trim().toLowerCase();
+  const candRange = parseTimeRangeMinutes(candidate.time);
+  if (!candRange) return [];
+
+  const candFaculty = String(candidate.faculty || '').trim().toLowerCase();
+  const candFacultyId = String(candidate.facultyId || '').trim();
+  const candRoom = String(candidate.room || '').trim().toLowerCase();
+  const candDept = inferDepartment(candidate.department || '') || String(candidate.department || '').trim().toLowerCase();
+  const candCourse = inferCourse(candidate.targetCourse || '', candidate.department || '', candidate.code || '') || String(candidate.targetCourse || '').trim().toLowerCase();
+  const candSem = inferSemester(candidate);
+  const candBatch = normalizeBatchValue(candidate.batch, candidate.section);
+
+  const conflicts = [];
+
+  for (const slot of existingSlots) {
+    if (!slot || (excludeId && slot.id === excludeId)) continue;
+    if (String(slot.day || '').trim().toLowerCase() !== candDay) continue;
+    const slotRange = parseTimeRangeMinutes(slot.time);
+    if (!slotRange) continue;
+
+    const overlaps = candRange.start < slotRange.end && slotRange.start < candRange.end;
+    if (!overlaps) continue;
+
+    const reasons = [];
+
+    const slotFaculty = String(slot.faculty || '').trim().toLowerCase();
+    const slotFacultyId = String(slot.facultyId || '').trim();
+    if ((candFacultyId && slotFacultyId && candFacultyId === slotFacultyId) || (candFaculty && slotFaculty && candFaculty === slotFaculty)) {
+      reasons.push({
+        type: 'Faculty',
+        detail: `${slot.faculty || candFaculty} is already scheduled (${slot.code} · ${slot.subject})`,
+      });
+    }
+
+    const slotRoom = String(slot.room || '').trim().toLowerCase();
+    if (candRoom && slotRoom && candRoom === slotRoom) {
+      reasons.push({
+        type: 'Room/Lab',
+        detail: `Room ${slot.room} is already occupied (${slot.code} · ${slot.subject})`,
+      });
+    }
+
+    const slotDept = inferDepartment(slot.department || '') || String(slot.department || '').trim().toLowerCase();
+    const slotCourse = inferCourse(slot.targetCourse || '', slot.department || '', slot.code || '') || String(slot.targetCourse || '').trim().toLowerCase();
+    const slotSem = inferSemester(slot);
+    const slotBatch = normalizeBatchValue(slot.batch, slot.section);
+
+    const sameDept = candDept && slotDept && candDept === slotDept;
+    const sameCourse = candCourse && slotCourse && String(candCourse).toLowerCase() === String(slotCourse).toLowerCase();
+    const sameSem = candSem && slotSem && candSem === slotSem;
+    const sameBatch = !candBatch || !slotBatch || candBatch === slotBatch;
+
+    if (sameDept && sameCourse && sameSem && sameBatch) {
+      reasons.push({
+        type: 'Class/Course/Sem/Batch',
+        detail: `${slot.targetCourse || slot.department} Sem ${slotSem}${slot.batch ? ` (${slot.batch})` : ''} already has ${slot.code} (${slot.subject})`,
+      });
+    }
+
+    if (reasons.length > 0) {
+      conflicts.push({
+        slotId: slot.id,
+        code: slot.code,
+        subject: slot.subject,
+        day: slot.day,
+        time: slot.time,
+        room: slot.room,
+        faculty: slot.faculty,
+        reasons,
+      });
+    }
+  }
+
+  return conflicts;
+}
+
+function computeLetterGrade(marks, maxMarks = 25) {
+  if (marks === null || marks === undefined || marks === '') return '';
+  const max = Number(maxMarks) || 25;
+  const pct = max > 0 ? (Number(marks) / max) * 100 : 0;
+  if (pct >= 90) return 'A+';
+  if (pct >= 80) return 'A';
+  if (pct >= 70) return 'B+';
+  if (pct >= 60) return 'B';
+  if (pct >= 50) return 'C';
+  if (pct >= 40) return 'D';
+  return 'F';
+}
+
+function hasCredentialSwap(user) {
+  if (!user) return false;
+  return Boolean(
+    (user.instituteEmail && String(user.instituteEmail).trim()) ||
+      (user.enrollmentNumber && String(user.enrollmentNumber).trim())
+  );
 }
 
 function computeAvgAttendance(student) {
@@ -1790,6 +2040,8 @@ app.get('/api/bootstrap', requireDb, async (req, res) => {
         notices: applyCollectionQuery('notices', payload.notices, q, scope),
         complaints: applyCollectionQuery('complaints', payload.complaints, q, scope),
         attendanceRecords: payload.attendanceRecords,
+        academicTerm: payload.academicTerm,
+        rolloverHistory: payload.rolloverHistory,
       },
     });
   } catch (err) {
@@ -1812,6 +2064,8 @@ app.post('/api/reset-demo', requireDb, async (_req, res) => {
       Notice.deleteMany({}),
       Complaint.deleteMany({}),
       AttendanceRecord.deleteMany({}),
+      RolloverSnapshot.deleteMany({}),
+      SystemSetting.deleteMany({}),
     ]);
     await seedAllCollections();
     const payload = await getBootstrapPayload();
@@ -1837,14 +2091,19 @@ app.post('/api/auth/login', requireDb, async (req, res) => {
     }
 
     const needle = loginId.toLowerCase();
-    const matched = await User.findOne({
+    const candidates = await User.find({
       $or: [
+        { instituteEmail: needle },
+        { enrollmentNumber: new RegExp(`^${escapeRegex(loginId)}$`, 'i') },
         { email: needle },
+        { personalEmail: needle },
         { id: new RegExp(`^${escapeRegex(loginId)}$`, 'i') },
       ],
     });
 
-    if (!matched || matched.password !== password) {
+    const matched = candidates.find((u) => u.password === password);
+
+    if (!matched) {
       return res.status(401).json({
         ok: false,
         message: 'Invalid ID/Email or Password.',
@@ -1864,6 +2123,27 @@ app.post('/api/auth/login', requireDb, async (req, res) => {
         ok: false,
         message: 'Your registration request was declined by the Main Admin.',
       });
+    }
+
+    // Post-approval credential swap enforcement:
+    // Once instituteEmail and/or enrollmentNumber are set, personal-email login is disabled.
+    if (hasCredentialSwap(matched)) {
+      const instEmail = String(matched.instituteEmail || '').trim().toLowerCase();
+      const enrollNo = String(matched.enrollmentNumber || '').trim().toLowerCase();
+      const personalEmail = String(matched.personalEmail || '').trim().toLowerCase();
+      const matchesSwappedCred =
+        (instEmail && needle === instEmail) ||
+        (enrollNo && needle === enrollNo) ||
+        needle === matched.id.toLowerCase();
+
+      if (!matchesSwappedCred || (personalEmail && needle === personalEmail && needle !== instEmail)) {
+        return res.status(403).json({
+          ok: false,
+          code: 'PERSONAL_EMAIL_DISABLED',
+          message:
+            'Personal email login is disabled for this account. Please sign in using your assigned Institute Email or Enrollment Number.',
+        });
+      }
     }
 
     return res.json({ ok: true, user: matched.toJSON() });
@@ -1891,6 +2171,8 @@ app.post('/api/auth/register', requireDb, async (req, res) => {
     const existing = await User.findOne({
       $or: [
         { email: trimmedEmail },
+        { personalEmail: trimmedEmail },
+        { instituteEmail: trimmedEmail },
         { id: new RegExp(`^${escapeRegex(trimmedEmail)}$`, 'i') },
       ],
     });
@@ -1898,7 +2180,7 @@ app.post('/api/auth/register', requireDb, async (req, res) => {
     if (existing) {
       return res.status(409).json({
         ok: false,
-        message: 'An account with this College Email / ID already exists.',
+        message: 'An account with this Email / ID already exists.',
       });
     }
 
@@ -1912,6 +2194,9 @@ app.post('/api/auth/register', requireDb, async (req, res) => {
       id: newId,
       name: trimmedName,
       email: trimmedEmail,
+      personalEmail: trimmedEmail,
+      instituteEmail: '',
+      enrollmentNumber: '',
       password,
       role: normalizedRole,
       department: trimmedDept,
@@ -1942,6 +2227,43 @@ app.post('/api/auth/users/:id/approve', requireDb, async (req, res) => {
     const dept = (body.department || targetUser.department || 'Computer Science').trim();
     targetUser.department = dept;
 
+    // Preserve personalEmail if not already captured
+    if (!targetUser.personalEmail && targetUser.email) {
+      targetUser.personalEmail = targetUser.email.toLowerCase();
+    }
+
+    const reqInstituteEmail = String(body.instituteEmail || '').trim().toLowerCase();
+    const reqEnrollmentNumber = String(body.enrollmentNumber || '').trim();
+
+    if (reqInstituteEmail) {
+      const collision = await User.findOne({
+        id: { $ne: targetUser.id },
+        $or: [{ instituteEmail: reqInstituteEmail }, { email: reqInstituteEmail }],
+      });
+      if (collision) {
+        return res.status(409).json({
+          ok: false,
+          message: `Institute email "${reqInstituteEmail}" is already assigned to another account.`,
+        });
+      }
+      targetUser.instituteEmail = reqInstituteEmail;
+      targetUser.email = reqInstituteEmail;
+    }
+
+    if (reqEnrollmentNumber) {
+      const enrollCollision = await User.findOne({
+        id: { $ne: targetUser.id },
+        enrollmentNumber: new RegExp(`^${escapeRegex(reqEnrollmentNumber)}$`, 'i'),
+      });
+      if (enrollCollision) {
+        return res.status(409).json({
+          ok: false,
+          message: `Enrollment number "${reqEnrollmentNumber}" is already assigned to another account.`,
+        });
+      }
+      targetUser.enrollmentNumber = reqEnrollmentNumber;
+    }
+
     let createdStudent = null;
     let createdFaculty = null;
     const createdTimetableSlots = [];
@@ -1951,6 +2273,8 @@ app.post('/api/auth/users/:id/approve', requireDb, async (req, res) => {
       let linkedStudentId = targetUser.linkedStudentId || targetUser.id;
       const courseSemester = (body.courseSemester || `B.Tech ${getDeptCodePrefix(dept)} - Sem 5`).trim();
       const semester = parseSemesterNumber(courseSemester, 5);
+      const course = (body.course || inferCourse(courseSemester, dept) || `B.Tech ${getDeptCodePrefix(dept)}`).trim();
+      const batch = body.batch || (semester % 2 === 1 ? 'odd' : 'even');
       const totalFee = Math.max(0, Number(body.totalFee ?? 68500) || 0);
       const rawPaid = Math.max(0, Number(body.paidAmount ?? 0) || 0);
       const paidAmount = Math.min(totalFee, rawPaid);
@@ -1965,11 +2289,12 @@ app.post('/api/auth/users/:id/approve', requireDb, async (req, res) => {
 
       const studentCount = await Student.countDocuments();
       const defaultRoll = `${getDeptCodePrefix(dept)}2026${String(studentCount + 11).padStart(2, '0')}`;
-      const roll = (body.roll || defaultRoll).trim();
+      const roll = (reqEnrollmentNumber || body.roll || defaultRoll).trim();
 
       const existingStudent = await Student.findOne({
         $or: [
           { id: linkedStudentId },
+          ...(targetUser.personalEmail ? [{ email: targetUser.personalEmail.toLowerCase() }] : []),
           { email: targetUser.email.toLowerCase() },
         ],
       });
@@ -1981,11 +2306,17 @@ app.post('/api/auth/users/:id/approve', requireDb, async (req, res) => {
           id: linkedStudentId,
           name: targetUser.name,
           roll,
+          enrollmentNumber: reqEnrollmentNumber || '',
           department: dept,
+          course,
           courseSemester,
           semester,
+          batch,
           section: 'A',
-          email: targetUser.email,
+          status: 'Active',
+          email: targetUser.instituteEmail || targetUser.email,
+          personalEmail: targetUser.personalEmail || targetUser.email,
+          instituteEmail: targetUser.instituteEmail || '',
           phone: '+91 98000 00000',
           cgpa: 8.2,
           mentor: 'Department Faculty Advisor',
@@ -1998,9 +2329,17 @@ app.post('/api/auth/users/:id/approve', requireDb, async (req, res) => {
       } else {
         linkedStudentId = existingStudent.id;
         existingStudent.department = dept;
+        existingStudent.course = course;
         existingStudent.courseSemester = courseSemester;
         existingStudent.semester = semester;
+        existingStudent.batch = batch;
         existingStudent.roll = roll || existingStudent.roll;
+        if (reqEnrollmentNumber) existingStudent.enrollmentNumber = reqEnrollmentNumber;
+        if (targetUser.instituteEmail) {
+          existingStudent.instituteEmail = targetUser.instituteEmail;
+          existingStudent.email = targetUser.instituteEmail;
+        }
+        existingStudent.personalEmail = targetUser.personalEmail || existingStudent.personalEmail || existingStudent.email;
         existingStudent.totalFee = totalFee;
         existingStudent.paidAmount = paidAmount;
         existingStudent.feeStatus = feeStatus;
@@ -2095,6 +2434,7 @@ app.post('/api/auth/users/:id/approve', requireDb, async (req, res) => {
       const existingFaculty = await Faculty.findOne({
         $or: [
           { id: linkedFacultyId },
+          ...(targetUser.personalEmail ? [{ email: targetUser.personalEmail.toLowerCase() }] : []),
           { email: targetUser.email.toLowerCase() },
         ],
       });
@@ -2105,11 +2445,15 @@ app.post('/api/auth/users/:id/approve', requireDb, async (req, res) => {
           name: targetUser.name,
           designation,
           department: dept,
+          status: 'Active',
           subjects: subjectNames,
           assignedSubjects,
           officeHours: 'Mon & Wed, 3:00 PM – 4:30 PM',
           cabin: `Academic Block - ${getDeptCodePrefix(dept)} Wing`,
-          email: targetUser.email,
+          email: targetUser.instituteEmail || targetUser.email,
+          personalEmail: targetUser.personalEmail || targetUser.email,
+          instituteEmail: targetUser.instituteEmail || '',
+          employeeId: reqEnrollmentNumber || '',
           phone: '+91 98000 00000',
           experienceYears: 3,
         });
@@ -2119,6 +2463,12 @@ app.post('/api/auth/users/:id/approve', requireDb, async (req, res) => {
         existingFaculty.designation = designation;
         existingFaculty.assignedSubjects = assignedSubjects;
         existingFaculty.subjects = subjectNames;
+        if (reqEnrollmentNumber) existingFaculty.employeeId = reqEnrollmentNumber;
+        if (targetUser.instituteEmail) {
+          existingFaculty.instituteEmail = targetUser.instituteEmail;
+          existingFaculty.email = targetUser.instituteEmail;
+        }
+        existingFaculty.personalEmail = targetUser.personalEmail || existingFaculty.personalEmail || existingFaculty.email;
         await existingFaculty.save();
         createdFaculty = existingFaculty;
       }
@@ -2134,6 +2484,10 @@ app.post('/api/auth/users/:id/approve', requireDb, async (req, res) => {
           facultyId: linkedFacultyId,
         });
         if (!existingSlot) {
+          const inferredSem = inferSemester({
+            targetCourse: slotSpec.targetCourse,
+            code: slotSpec.subjectCode,
+          });
           const newSlot = await TimetableSlot.create({
             id: generateId('TT'),
             day: slotSpec.day,
@@ -2145,6 +2499,7 @@ app.post('/api/auth/users/:id/approve', requireDb, async (req, res) => {
             facultyId: linkedFacultyId,
             department: slotSpec.targetDepartment || dept,
             targetCourse: slotSpec.targetCourse,
+            ...(inferredSem ? { semester: inferredSem } : {}),
             type: 'Lecture',
           });
           createdTimetableSlots.push(newSlot.toJSON());
@@ -2188,6 +2543,112 @@ app.post('/api/auth/users/:id/approve', requireDb, async (req, res) => {
   } catch (err) {
     console.error('Approve user error:', err);
     return res.status(500).json({ ok: false, message: 'Failed to approve user.' });
+  }
+});
+
+app.patch('/api/auth/users/:id/credentials', requireDb, async (req, res) => {
+  try {
+    const targetUser = await User.findOne({ id: req.params.id });
+    if (!targetUser) {
+      return res.status(404).json({ ok: false, message: 'User not found.' });
+    }
+    if (targetUser.status !== 'Approved') {
+      return res.status(400).json({
+        ok: false,
+        message: 'Credentials can only be swapped for Approved accounts.',
+      });
+    }
+
+    const instituteEmail = String(req.body?.instituteEmail ?? '').trim().toLowerCase();
+    const enrollmentNumber = String(req.body?.enrollmentNumber ?? '').trim();
+
+    if (!targetUser.personalEmail) {
+      targetUser.personalEmail = String(targetUser.email || '').toLowerCase();
+    }
+
+    if (instituteEmail) {
+      const collision = await User.findOne({
+        id: { $ne: targetUser.id },
+        $or: [{ instituteEmail }, { email: instituteEmail }],
+      });
+      if (collision) {
+        return res.status(409).json({
+          ok: false,
+          message: `Institute email "${instituteEmail}" is already in use by another user.`,
+        });
+      }
+    }
+
+    if (enrollmentNumber) {
+      const enrollCollision = await User.findOne({
+        id: { $ne: targetUser.id },
+        enrollmentNumber: new RegExp(`^${escapeRegex(enrollmentNumber)}$`, 'i'),
+      });
+      if (enrollCollision) {
+        return res.status(409).json({
+          ok: false,
+          message: `Enrollment number "${enrollmentNumber}" is already assigned to another user.`,
+        });
+      }
+    }
+
+    targetUser.instituteEmail = instituteEmail;
+    targetUser.enrollmentNumber = enrollmentNumber;
+    targetUser.email = instituteEmail || targetUser.personalEmail || targetUser.email;
+    await targetUser.save();
+
+    let updatedStudent = null;
+    let updatedFaculty = null;
+
+    if (targetUser.role === 'Student') {
+      const student = await Student.findOne({
+        $or: [
+          { id: targetUser.linkedStudentId || targetUser.id },
+          ...(targetUser.personalEmail ? [{ email: targetUser.personalEmail }] : []),
+          ...(targetUser.personalEmail ? [{ personalEmail: targetUser.personalEmail }] : []),
+        ],
+      });
+      if (student) {
+        if (!student.personalEmail) student.personalEmail = targetUser.personalEmail || student.email;
+        student.instituteEmail = instituteEmail;
+        student.email = instituteEmail || student.personalEmail || student.email;
+        if (enrollmentNumber) {
+          student.enrollmentNumber = enrollmentNumber;
+          student.roll = enrollmentNumber;
+        } else {
+          student.enrollmentNumber = '';
+        }
+        await student.save();
+        updatedStudent = student.toJSON();
+      }
+    } else if (targetUser.role === 'Faculty') {
+      const fac = await Faculty.findOne({
+        $or: [
+          { id: targetUser.linkedFacultyId || targetUser.id },
+          ...(targetUser.personalEmail ? [{ email: targetUser.personalEmail }] : []),
+          ...(targetUser.personalEmail ? [{ personalEmail: targetUser.personalEmail }] : []),
+        ],
+      });
+      if (fac) {
+        if (!fac.personalEmail) fac.personalEmail = targetUser.personalEmail || fac.email;
+        fac.instituteEmail = instituteEmail;
+        fac.email = instituteEmail || fac.personalEmail || fac.email;
+        if (enrollmentNumber) fac.employeeId = enrollmentNumber;
+        await fac.save();
+        updatedFaculty = fac.toJSON();
+      }
+    }
+
+    return res.json({
+      ok: true,
+      user: targetUser.toJSON(),
+      student: updatedStudent,
+      faculty: updatedFaculty,
+      personalLoginDisabled: hasCredentialSwap(targetUser),
+    });
+  } catch (err) {
+    console.error('Update user credentials error:', err);
+    return res.status(500).json({ ok: false, message: 'Failed to update credentials.' });
   }
 });
 
@@ -2375,6 +2836,10 @@ app.post('/api/assignments/:id/submit', requireDb, async (req, res) => {
     const submissions = Array.isArray(assignment.submissions) ? [...assignment.submissions] : [];
     const existingIdx = submissions.findIndex((s) => s.studentId === studentId);
 
+    const defaultHardCopyStatus = assignment.hardCopyRequired
+      ? 'Pending Hard Copy'
+      : 'Not Required';
+
     const nextEntry = {
       studentId,
       studentName,
@@ -2388,17 +2853,26 @@ app.post('/api/assignments/:id/submit', requireDb, async (req, res) => {
       fileData,
       status: 'Submitted',
       marks: null,
+      grade: '',
       feedback: '',
+      hardCopyStatus: defaultHardCopyStatus,
+      hardCopyReceivedDate: '',
+      hardCopyNotes: '',
     };
 
     if (existingIdx >= 0) {
       const prev = submissions[existingIdx];
+      const prevPlain = prev.toObject?.() || prev;
       submissions[existingIdx] = {
-        ...prev.toObject?.() || prev,
+        ...prevPlain,
         ...nextEntry,
-        status: prev.status === 'Graded' ? 'Graded' : 'Submitted',
-        marks: prev.status === 'Graded' ? prev.marks : null,
-        feedback: prev.status === 'Graded' ? prev.feedback : '',
+        status: prevPlain.status === 'Graded' ? 'Graded' : 'Submitted',
+        marks: prevPlain.status === 'Graded' ? prevPlain.marks : null,
+        grade: prevPlain.status === 'Graded' ? prevPlain.grade || '' : '',
+        feedback: prevPlain.status === 'Graded' ? prevPlain.feedback : '',
+        hardCopyStatus: prevPlain.hardCopyStatus || defaultHardCopyStatus,
+        hardCopyReceivedDate: prevPlain.hardCopyReceivedDate || '',
+        hardCopyNotes: prevPlain.hardCopyNotes || '',
       };
     } else {
       submissions.push(nextEntry);
@@ -2427,26 +2901,62 @@ app.post('/api/assignments/:id/grade', requireDb, async (req, res) => {
       studentRoll = '',
       department = '',
       marks,
+      grade,
       feedback = '',
+      hardCopyStatus,
+      hardCopyReceivedDate,
+      hardCopyNotes,
+      gradedBy = '',
     } = req.body || {};
 
     if (!studentId) {
       return res.status(400).json({ ok: false, message: 'studentId is required.' });
     }
 
+    const VALID_HARD_COPY = ['Not Required', 'Pending Hard Copy', 'Submitted Hard Copy', 'Verified'];
     const maxMarks = Number(assignment.maxMarks) || 25;
-    const numericMarks = Math.min(maxMarks, Math.max(0, Number(marks) || 0));
+    const hasMarksUpdate = marks !== undefined && marks !== null && marks !== '';
+    const numericMarks = hasMarksUpdate
+      ? Math.min(maxMarks, Math.max(0, Number(marks) || 0))
+      : null;
+    const resolvedGrade =
+      grade !== undefined && String(grade).trim() !== ''
+        ? String(grade).trim()
+        : hasMarksUpdate
+        ? computeLetterGrade(numericMarks, maxMarks)
+        : '';
 
+    const today = new Date().toISOString().slice(0, 10);
     const submissions = Array.isArray(assignment.submissions) ? [...assignment.submissions] : [];
     const existingIdx = submissions.findIndex((s) => s.studentId === studentId);
+    const prevPlain = existingIdx >= 0 ? submissions[existingIdx].toObject?.() || submissions[existingIdx] : null;
+
+    const nextHardCopyStatus = VALID_HARD_COPY.includes(hardCopyStatus)
+      ? hardCopyStatus
+      : prevPlain?.hardCopyStatus || (assignment.hardCopyRequired ? 'Pending Hard Copy' : 'Not Required');
+
+    const nextHardCopyDate =
+      hardCopyReceivedDate !== undefined
+        ? String(hardCopyReceivedDate || '')
+        : nextHardCopyStatus === 'Submitted Hard Copy' || nextHardCopyStatus === 'Verified'
+        ? prevPlain?.hardCopyReceivedDate || today
+        : prevPlain?.hardCopyReceivedDate || '';
+
+    const nextHardCopyNotes =
+      hardCopyNotes !== undefined ? String(hardCopyNotes || '') : prevPlain?.hardCopyNotes || '';
 
     if (existingIdx >= 0) {
-      const prev = submissions[existingIdx];
       submissions[existingIdx] = {
-        ...(prev.toObject?.() || prev),
-        status: 'Graded',
-        marks: numericMarks,
-        feedback: String(feedback || ''),
+        ...prevPlain,
+        status: hasMarksUpdate ? 'Graded' : prevPlain.status || 'Pending',
+        marks: hasMarksUpdate ? numericMarks : prevPlain.marks ?? null,
+        grade: hasMarksUpdate ? resolvedGrade : prevPlain.grade || '',
+        feedback: feedback !== undefined ? String(feedback || '') : prevPlain.feedback || '',
+        gradedAt: hasMarksUpdate ? today : prevPlain.gradedAt || '',
+        gradedBy: hasMarksUpdate ? gradedBy || prevPlain.gradedBy || 'Faculty' : prevPlain.gradedBy || '',
+        hardCopyStatus: nextHardCopyStatus,
+        hardCopyReceivedDate: nextHardCopyDate,
+        hardCopyNotes: nextHardCopyNotes,
       };
     } else {
       submissions.push({
@@ -2455,14 +2965,20 @@ app.post('/api/assignments/:id/grade', requireDb, async (req, res) => {
         studentEmail,
         studentRoll,
         department,
-        submittedAt: new Date().toISOString().slice(0, 10),
-        submissionNote: 'Evaluated by Faculty',
+        submittedAt: hasMarksUpdate ? today : '',
+        submissionNote: hasMarksUpdate ? 'Evaluated by Faculty' : 'Physical / Roster Tracking Entry',
         fileName: '',
         fileType: '',
         fileData: '',
-        status: 'Graded',
-        marks: numericMarks,
+        status: hasMarksUpdate ? 'Graded' : 'Pending',
+        marks: hasMarksUpdate ? numericMarks : null,
+        grade: resolvedGrade,
         feedback: String(feedback || ''),
+        gradedAt: hasMarksUpdate ? today : '',
+        gradedBy: hasMarksUpdate ? gradedBy || 'Faculty' : '',
+        hardCopyStatus: nextHardCopyStatus,
+        hardCopyReceivedDate: nextHardCopyDate,
+        hardCopyNotes: nextHardCopyNotes,
       });
     }
 
@@ -2472,6 +2988,255 @@ app.post('/api/assignments/:id/grade', requireDb, async (req, res) => {
   } catch (err) {
     console.error('Grade assignment error:', err);
     return res.status(500).json({ ok: false, message: 'Failed to save grade.' });
+  }
+});
+
+// ---------------- ADMIN BULK SEED & SEMESTER ROLL-OVER ROUTES ----------------
+
+app.post('/api/admin/seed-students', requireDb, async (req, res) => {
+  try {
+    const mode = req.body?.mode === 'reset-seeded' ? 'reset-seeded' : 'upsert';
+    const bulkStudents = generateBulkStudents(10);
+
+    let removedCount = 0;
+    if (mode === 'reset-seeded') {
+      const delRes = await Student.deleteMany({ id: { $regex: /^STU-BULK-/ } });
+      removedCount = delRes.deletedCount || 0;
+    }
+
+    const ops = bulkStudents.map((st) => ({
+      updateOne: {
+        filter: { id: st.id },
+        update: { $setOnInsert: st },
+        upsert: true,
+      },
+    }));
+
+    const bulkRes = await Student.bulkWrite(ops, { ordered: false });
+    const allStudents = await Student.find();
+
+    return res.json({
+      ok: true,
+      mode,
+      generatedCount: bulkStudents.length,
+      insertedCount: bulkRes.upsertedCount || 0,
+      removedCount,
+      totalStudents: allStudents.length,
+      classCount: 30,
+      students: allStudents.map((s) => s.toJSON()),
+    });
+  } catch (err) {
+    console.error('Admin bulk seed error:', err);
+    return res.status(500).json({ ok: false, message: 'Failed to bulk seed students.' });
+  }
+});
+
+app.post('/api/admin/semester-rollover', requireDb, async (req, res) => {
+  try {
+    const mode = req.body?.mode === 'advance-all' ? 'advance-all' : 'odd-to-even';
+    const graduateFinalEven = Boolean(req.body?.graduateFinalEven);
+    const label = String(req.body?.label || '').trim();
+
+    const allStudents = await Student.find();
+    const plainSnapshot = allStudents.map((s) => s.toJSON());
+    const currentTerm = await getAcademicTermSetting();
+    const nextTerm = mode === 'odd-to-even' ? 'Even Semester' : currentTerm === 'Odd Semester' ? 'Even Semester' : 'Odd Semester';
+    const today = new Date().toISOString().slice(0, 10);
+
+    let promotedCount = 0;
+    let graduatedCount = 0;
+    let unchangedCount = 0;
+
+    const bulkOps = [];
+
+    for (const st of plainSnapshot) {
+      if (st.status === 'Graduated' || st.status === 'Inactive') {
+        unchangedCount += 1;
+        continue;
+      }
+
+      const course = st.course || inferCourse(st.courseSemester || '', st.department || '', st.roll || '') || 'B.Tech Computer Science';
+      const maxSem = getMaxSemesterForCourse(course);
+      const curSem = Number(st.semester) || inferSemester(st) || 1;
+
+      const isOdd = curSem % 2 === 1;
+      const shouldAdvanceOdd = mode === 'odd-to-even' && isOdd;
+      const shouldAdvanceAll = mode === 'advance-all';
+
+      if (shouldAdvanceOdd || shouldAdvanceAll) {
+        if (curSem >= maxSem) {
+          graduatedCount += 1;
+          bulkOps.push({
+            updateOne: {
+              filter: { id: st.id },
+              update: {
+                $set: {
+                  status: 'Graduated',
+                  graduatedAt: today,
+                },
+              },
+            },
+          });
+        } else {
+          const nextSem = curSem + 1;
+          const baseCourseName = st.courseSemester
+            ? st.courseSemester.replace(/\s*-\s*Sem(?:ester)?\s*\d+/i, '').trim()
+            : course;
+          const nextCourseSemester = `${baseCourseName || course} - Sem ${nextSem}`;
+          promotedCount += 1;
+          bulkOps.push({
+            updateOne: {
+              filter: { id: st.id },
+              update: {
+                $set: {
+                  semester: nextSem,
+                  course,
+                  courseSemester: nextCourseSemester,
+                  batch: nextSem % 2 === 1 ? 'odd' : 'even',
+                },
+              },
+            },
+          });
+        }
+      } else if (graduateFinalEven && curSem >= maxSem) {
+        graduatedCount += 1;
+        bulkOps.push({
+          updateOne: {
+            filter: { id: st.id },
+            update: {
+              $set: {
+                status: 'Graduated',
+                graduatedAt: today,
+              },
+            },
+          },
+        });
+      } else {
+        unchangedCount += 1;
+      }
+    }
+
+    const summary = {
+      totalReviewed: plainSnapshot.length,
+      promotedCount,
+      graduatedCount,
+      unchangedCount,
+    };
+
+    const snapshotDoc = await RolloverSnapshot.create({
+      id: generateId('ROLL'),
+      createdAt: new Date().toISOString(),
+      label: label || (mode === 'odd-to-even' ? 'Odd → Even Semester Roll-Over' : 'Full Semester Progression'),
+      mode,
+      academicTermBefore: currentTerm,
+      academicTermAfter: nextTerm,
+      summary,
+      studentsSnapshot: plainSnapshot,
+    });
+
+    if (bulkOps.length > 0) {
+      await Student.bulkWrite(bulkOps, { ordered: false });
+    }
+
+    await SystemSetting.findOneAndUpdate(
+      { key: 'academicTerm' },
+      { $set: { value: nextTerm } },
+      { upsert: true }
+    );
+
+    const [updatedStudents, rolloverHistory] = await Promise.all([
+      Student.find(),
+      getRolloverHistoryMeta(),
+    ]);
+
+    return res.json({
+      ok: true,
+      snapshotId: snapshotDoc.id,
+      academicTerm: nextTerm,
+      summary,
+      students: updatedStudents.map((s) => s.toJSON()),
+      rolloverHistory,
+    });
+  } catch (err) {
+    console.error('Semester roll-over error:', err);
+    return res.status(500).json({ ok: false, message: 'Failed to execute semester roll-over.' });
+  }
+});
+
+app.post('/api/admin/semester-rollover/undo', requireDb, async (_req, res) => {
+  try {
+    const latest = await RolloverSnapshot.findOne().sort({ createdAt: -1 });
+    if (!latest) {
+      return res.status(404).json({ ok: false, message: 'No roll-over snapshot available to undo.' });
+    }
+
+    const snapshotStudents = Array.isArray(latest.studentsSnapshot) ? latest.studentsSnapshot : [];
+    await Student.deleteMany({});
+    if (snapshotStudents.length > 0) {
+      await Student.insertMany(snapshotStudents);
+    }
+
+    const restoredTerm = latest.academicTermBefore || 'Odd Semester';
+    await SystemSetting.findOneAndUpdate(
+      { key: 'academicTerm' },
+      { $set: { value: restoredTerm } },
+      { upsert: true }
+    );
+
+    await RolloverSnapshot.deleteOne({ id: latest.id });
+
+    const [updatedStudents, rolloverHistory] = await Promise.all([
+      Student.find(),
+      getRolloverHistoryMeta(),
+    ]);
+
+    return res.json({
+      ok: true,
+      restoredFrom: latest.id,
+      academicTerm: restoredTerm,
+      students: updatedStudents.map((s) => s.toJSON()),
+      rolloverHistory,
+    });
+  } catch (err) {
+    console.error('Undo roll-over error:', err);
+    return res.status(500).json({ ok: false, message: 'Failed to undo semester roll-over.' });
+  }
+});
+
+app.post('/api/admin/semester-rollover/reset', requireDb, async (_req, res) => {
+  try {
+    const earliest = await RolloverSnapshot.findOne().sort({ createdAt: 1 });
+    if (!earliest) {
+      return res.status(404).json({ ok: false, message: 'No pre-roll-over baseline snapshot found.' });
+    }
+
+    const baselineStudents = Array.isArray(earliest.studentsSnapshot) ? earliest.studentsSnapshot : [];
+    await Student.deleteMany({});
+    if (baselineStudents.length > 0) {
+      await Student.insertMany(baselineStudents);
+    }
+
+    const restoredTerm = earliest.academicTermBefore || 'Odd Semester';
+    await SystemSetting.findOneAndUpdate(
+      { key: 'academicTerm' },
+      { $set: { value: restoredTerm } },
+      { upsert: true }
+    );
+
+    await RolloverSnapshot.deleteMany({});
+
+    const updatedStudents = await Student.find();
+
+    return res.json({
+      ok: true,
+      restoredFrom: earliest.id,
+      academicTerm: restoredTerm,
+      students: updatedStudents.map((s) => s.toJSON()),
+      rolloverHistory: [],
+    });
+  } catch (err) {
+    console.error('Reset roll-over error:', err);
+    return res.status(500).json({ ok: false, message: 'Failed to reset to pre-roll-over snapshot.' });
   }
 });
 
@@ -2498,9 +3263,38 @@ function registerCrudRoutes(basePath, Model, idPrefix) {
         ...req.body,
         id: req.body?.id || generateId(idPrefix),
       };
+
+      if (Model === TimetableSlot) {
+        const allowOverride = Boolean(req.body?.allowOverride);
+        const overrideReason = String(req.body?.overrideReason || '').trim();
+        delete payload.allowOverride;
+
+        const existingSlots = (await TimetableSlot.find()).map((s) => s.toJSON());
+        const conflicts = detectTimetableConflicts(payload, existingSlots, null);
+
+        if (conflicts.length > 0 && (!allowOverride || !overrideReason)) {
+          return res.status(409).json({
+            ok: false,
+            code: 'TIMETABLE_CONFLICT',
+            conflicts,
+            message:
+              'Scheduling conflict detected. Resolve the overlap or supply an explicit override reason.',
+          });
+        }
+        payload.hasConflictOverride = conflicts.length > 0 && allowOverride;
+        payload.overrideReason = payload.hasConflictOverride ? overrideReason : '';
+      }
+
       if (Model === Student && (!Array.isArray(payload.attendance) || payload.attendance.length === 0)) {
         payload.attendance = await buildDepartmentAttendance(payload.department);
       }
+      if (Model === Student && payload.course && payload.semester && !payload.courseSemester) {
+        payload.courseSemester = `${payload.course} - Sem ${payload.semester}`;
+      }
+      if (Model === Student && !payload.batch && payload.semester) {
+        payload.batch = Number(payload.semester) % 2 === 1 ? 'odd' : 'even';
+      }
+
       const created = await Model.create(payload);
       res.status(201).json({ ok: true, item: created });
     } catch (err) {
@@ -2513,6 +3307,62 @@ function registerCrudRoutes(basePath, Model, idPrefix) {
     try {
       const patch = { ...req.body };
       delete patch.id;
+
+      if (Model === TimetableSlot) {
+        const current = await TimetableSlot.findOne({ id: req.params.id });
+        if (!current) {
+          return res.status(404).json({ ok: false, message: 'Record not found.' });
+        }
+        const allowOverride = Boolean(patch.allowOverride);
+        const overrideReason = String(patch.overrideReason || '').trim();
+        delete patch.allowOverride;
+
+        const mergedCandidate = { ...current.toJSON(), ...patch };
+        const existingSlots = (await TimetableSlot.find()).map((s) => s.toJSON());
+        const conflicts = detectTimetableConflicts(mergedCandidate, existingSlots, req.params.id);
+
+        if (conflicts.length > 0 && (!allowOverride || !overrideReason)) {
+          return res.status(409).json({
+            ok: false,
+            code: 'TIMETABLE_CONFLICT',
+            conflicts,
+            message:
+              'Scheduling conflict detected. Resolve the overlap or supply an explicit override reason.',
+          });
+        }
+        patch.hasConflictOverride = conflicts.length > 0 && allowOverride;
+        patch.overrideReason = patch.hasConflictOverride ? overrideReason : '';
+      }
+
+      if (Model === Student) {
+        if (patch.course && patch.semester && !patch.courseSemester) {
+          patch.courseSemester = `${patch.course} - Sem ${patch.semester}`;
+        }
+        if (patch.semester && !patch.batch) {
+          patch.batch = Number(patch.semester) % 2 === 1 ? 'odd' : 'even';
+        }
+        if (patch.instituteEmail !== undefined) {
+          patch.instituteEmail = String(patch.instituteEmail || '').trim().toLowerCase();
+          if (patch.instituteEmail) patch.email = patch.instituteEmail;
+        }
+        if (patch.enrollmentNumber !== undefined) {
+          patch.enrollmentNumber = String(patch.enrollmentNumber || '').trim();
+          if (patch.enrollmentNumber && !patch.roll) patch.roll = patch.enrollmentNumber;
+        }
+      }
+
+      if (Model === Faculty) {
+        if (Array.isArray(patch.assignedSubjects) && !Array.isArray(patch.subjects)) {
+          patch.subjects = Array.from(
+            new Set(patch.assignedSubjects.map((s) => s.subjectName).filter(Boolean))
+          );
+        }
+        if (patch.instituteEmail !== undefined) {
+          patch.instituteEmail = String(patch.instituteEmail || '').trim().toLowerCase();
+          if (patch.instituteEmail) patch.email = patch.instituteEmail;
+        }
+      }
+
       const updated = await Model.findOneAndUpdate(
         { id: req.params.id },
         { $set: patch },
@@ -2521,7 +3371,47 @@ function registerCrudRoutes(basePath, Model, idPrefix) {
       if (!updated) {
         return res.status(404).json({ ok: false, message: 'Record not found.' });
       }
-      return res.json({ ok: true, item: updated });
+
+      let syncedUser = null;
+      if (Model === Student) {
+        const linkedUser = await User.findOne({
+          $or: [{ linkedStudentId: updated.id }, { id: updated.id }],
+        });
+        if (linkedUser) {
+          if (!linkedUser.personalEmail) linkedUser.personalEmail = linkedUser.email;
+          if (patch.name) linkedUser.name = updated.name;
+          if (patch.department) linkedUser.department = updated.department;
+          if (patch.instituteEmail !== undefined) {
+            linkedUser.instituteEmail = updated.instituteEmail || '';
+            linkedUser.email = updated.instituteEmail || linkedUser.personalEmail || linkedUser.email;
+          }
+          if (patch.enrollmentNumber !== undefined) {
+            linkedUser.enrollmentNumber = updated.enrollmentNumber || '';
+          }
+          await linkedUser.save();
+          syncedUser = linkedUser.toJSON();
+        }
+      } else if (Model === Faculty) {
+        const linkedUser = await User.findOne({
+          $or: [{ linkedFacultyId: updated.id }, { id: updated.id }],
+        });
+        if (linkedUser) {
+          if (!linkedUser.personalEmail) linkedUser.personalEmail = linkedUser.email;
+          if (patch.name) linkedUser.name = updated.name;
+          if (patch.department) linkedUser.department = updated.department;
+          if (patch.instituteEmail !== undefined) {
+            linkedUser.instituteEmail = updated.instituteEmail || '';
+            linkedUser.email = updated.instituteEmail || linkedUser.personalEmail || linkedUser.email;
+          }
+          if (patch.employeeId !== undefined) {
+            linkedUser.enrollmentNumber = updated.employeeId || '';
+          }
+          await linkedUser.save();
+          syncedUser = linkedUser.toJSON();
+        }
+      }
+
+      return res.json({ ok: true, item: updated, ...(syncedUser ? { user: syncedUser } : {}) });
     } catch (err) {
       console.error(`UPDATE ${basePath} error:`, err);
       return res.status(500).json({ ok: false, message: `Failed to update record in ${basePath}.` });

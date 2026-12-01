@@ -11,6 +11,7 @@ export default function Navbar({
   onNavigate,
 }) {
   const {
+    academicTerm,
     currentUser,
     activeRole,
     pendingUsers,
@@ -51,7 +52,7 @@ export default function Navbar({
             {currentLabel}
           </h1>
           <p className="hidden text-xs text-slate-500 sm:block">
-            Academic Year 2026–27 • Odd Semester
+            Academic Year 2026–27 • {academicTerm || 'Odd Semester'}
           </p>
         </div>
       </div>

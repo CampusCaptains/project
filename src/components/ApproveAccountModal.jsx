@@ -34,6 +34,8 @@ export default function ApproveAccountModal({ applicant, onClose }) {
   const [totalFee, setTotalFee] = useState('68500');
   const [paidAmount, setPaidAmount] = useState('0');
   const [feeStatus, setFeeStatus] = useState('Pending');
+  const [instituteEmail, setInstituteEmail] = useState('');
+  const [enrollmentNumber, setEnrollmentNumber] = useState('');
 
   // Faculty onboarding state
   const [designation, setDesignation] = useState('Assistant Professor');
@@ -126,11 +128,17 @@ export default function ApproveAccountModal({ applicant, onClose }) {
       }
       setSubmitting(true);
       try {
-        await approveUserAccount(applicant.id, {
+        const res = await approveUserAccount(applicant.id, {
           department,
           designation,
           assignedSubjects: validSlots,
+          instituteEmail: instituteEmail.trim().toLowerCase(),
+          enrollmentNumber: enrollmentNumber.trim(),
         });
+        if (res && res.ok === false) {
+          setError(res.message || 'Could not approve account.');
+          return;
+        }
         onClose();
       } finally {
         setSubmitting(false);
@@ -142,14 +150,20 @@ export default function ApproveAccountModal({ applicant, onClose }) {
       }
       setSubmitting(true);
       try {
-        await approveUserAccount(applicant.id, {
+        const res = await approveUserAccount(applicant.id, {
           department,
           courseSemester,
           roll,
           totalFee: Number(totalFee) || 0,
           paidAmount: Number(paidAmount) || 0,
           feeStatus,
+          instituteEmail: instituteEmail.trim().toLowerCase(),
+          enrollmentNumber: enrollmentNumber.trim(),
         });
+        if (res && res.ok === false) {
+          setError(res.message || 'Could not approve account.');
+          return;
+        }
         onClose();
       } finally {
         setSubmitting(false);
@@ -479,6 +493,43 @@ export default function ApproveAccountModal({ applicant, onClose }) {
               </div>
             </>
           )}
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+            <div>
+              <p className="text-xs font-bold text-slate-800">
+                Credential Swap (Optional at Approval)
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Leave blank to allow personal email sign-in until assigned later. Setting either field disables personal email login for this account.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                  Institute Email
+                </label>
+                <input
+                  type="email"
+                  value={instituteEmail}
+                  onChange={(e) => setInstituteEmail(e.target.value)}
+                  placeholder="name@smartcampus.edu.in"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                  {isFaculty ? 'Employee / Enrollment No.' : 'Enrollment Number'}
+                </label>
+                <input
+                  type="text"
+                  value={enrollmentNumber}
+                  onChange={(e) => setEnrollmentNumber(e.target.value)}
+                  placeholder={isFaculty ? 'e.g. FAC2026CS01' : 'e.g. CS202616'}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
 
           <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
             <button

@@ -1,7 +1,15 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { INITIAL_DATA } from '../data/mockData';
 import { campusApi } from '../utils/api';
-import { ACADEMIC_DEPARTMENTS, inferDepartment } from '../utils/academicStructure';
+import {
+  ACADEMIC_DEPARTMENTS,
+  getMaxSemesterForCourse,
+  inferCourse,
+  inferDepartment,
+  inferSemester,
+} from '../utils/academicStructure';
+import { detectTimetableConflicts } from '../utils/timetableConflicts';
+import { computeLetterGrade, generateBulkStudentsLocal, HARD_COPY_STATUSES } from '../utils/studentBulkSeed';
 
 const STORAGE_KEY = 'smart_campus_v1';
 const USER_STORAGE_KEY = 'smart_campus_current_user_v1';
@@ -105,6 +113,8 @@ function loadInitialCampusData() {
 
     return {
       ...INITIAL_DATA,
+      academicTerm: 'Odd Semester',
+      rolloverHistory: [],
       ...parsed,
       users,
       students,
@@ -182,7 +192,7 @@ export function CampusProvider({ children }) {
                   (s) =>
                     s.id === matched.linkedStudentId ||
                     s.id === matched.id ||
-                    s.email.toLowerCase() === matched.email.toLowerCase()
+                    (matched.email && s.email?.toLowerCase() === matched.email.toLowerCase())
                 ) || merged.students?.[0];
               if (targetStudent) {
                 setActiveStudentId(targetStudent.id);
@@ -328,7 +338,9 @@ export function CampusProvider({ children }) {
           (s) =>
             s.id === matched.linkedStudentId ||
             s.id === matched.id ||
-            s.email.toLowerCase() === matched.email.toLowerCase()
+            (matched.instituteEmail &&
+              s.instituteEmail?.toLowerCase() === matched.instituteEmail.toLowerCase()) ||
+            (matched.email && s.email?.toLowerCase() === matched.email.toLowerCase())
         ) || (studentsList || [])[0];
       if (targetStudent) {
         setActiveStudentId(targetStudent.id);
@@ -357,7 +369,7 @@ export function CampusProvider({ children }) {
         const latestStudents =
           bootstrap.ok && bootstrap.data
             ? (() => {
-                const merged = { ...INITIAL_DATA, ...bootstrap.data };
+                const merged = { ...INITIAL_DATA, academicTerm: 'Odd Semester', rolloverHistory: [], ...bootstrap.data };
                 setData(merged);
                 return merged.students;
               })()
@@ -368,10 +380,14 @@ export function CampusProvider({ children }) {
       setBackendStatus('local');
     }
 
-    const matched = (data.users || []).find(
-      (u) =>
-        u.email.toLowerCase() === needle || u.id.toLowerCase() === needle
-    );
+    const matched = (data.users || []).find((u) => {
+      const idMatch = u.id?.toLowerCase() === needle;
+      const emailMatch = u.email?.toLowerCase() === needle;
+      const personalMatch = u.personalEmail?.toLowerCase() === needle;
+      const instMatch = u.instituteEmail?.toLowerCase() === needle;
+      const enrollMatch = u.enrollmentNumber?.toLowerCase() === needle;
+      return idMatch || emailMatch || personalMatch || instMatch || enrollMatch;
+    });
 
     if (!matched || matched.password !== pass) {
       return { ok: false, message: 'Invalid ID/Email or Password.' };
@@ -391,6 +407,28 @@ export function CampusProvider({ children }) {
         message:
           'Your registration request was declined by the Main Admin.',
       };
+    }
+
+    const hasSwappedCreds = Boolean(
+      (matched.instituteEmail && matched.instituteEmail.trim()) ||
+        (matched.enrollmentNumber && matched.enrollmentNumber.trim())
+    );
+    if (hasSwappedCreds) {
+      const instEmail = (matched.instituteEmail || '').trim().toLowerCase();
+      const enrollNo = (matched.enrollmentNumber || '').trim().toLowerCase();
+      const personalEmail = (matched.personalEmail || '').trim().toLowerCase();
+      const matchesSwapped =
+        (instEmail && needle === instEmail) ||
+        (enrollNo && needle === enrollNo) ||
+        needle === matched.id.toLowerCase();
+
+      if (!matchesSwapped || (personalEmail && needle === personalEmail && needle !== instEmail)) {
+        return {
+          ok: false,
+          message:
+            'Personal email login is disabled for this account. Please sign in using your assigned Institute Email or Enrollment Number.',
+        };
+      }
     }
 
     applySignedInUser(matched, data.students);
@@ -441,13 +479,15 @@ export function CampusProvider({ children }) {
 
     const exists = (data.users || []).some(
       (u) =>
-        u.email.toLowerCase() === trimmedEmail ||
+        u.email?.toLowerCase() === trimmedEmail ||
+        u.personalEmail?.toLowerCase() === trimmedEmail ||
+        u.instituteEmail?.toLowerCase() === trimmedEmail ||
         u.id.toLowerCase() === trimmedEmail
     );
     if (exists) {
       return {
         ok: false,
-        message: 'An account with this College Email / ID already exists.',
+        message: 'An account with this Email / ID already exists.',
       };
     }
 
@@ -458,6 +498,9 @@ export function CampusProvider({ children }) {
       id: newId,
       name: trimmedName,
       email: trimmedEmail,
+      personalEmail: trimmedEmail,
+      instituteEmail: '',
+      enrollmentNumber: '',
       password,
       role: normalizedRole,
       department: trimmedDept,
@@ -721,18 +764,25 @@ export function CampusProvider({ children }) {
       }
     }
 
+    const reqInstEmail = String(onboardingConfig.instituteEmail || '').trim().toLowerCase();
+    const reqEnroll = String(onboardingConfig.enrollmentNumber || '').trim();
+
     updateCollection('users', (list) =>
-      (list || []).map((u) =>
-        u.id === userId
-          ? {
-              ...u,
-              department: dept,
-              status: 'Approved',
-              ...(u.role === 'Student' ? { linkedStudentId } : {}),
-              ...(u.role === 'Faculty' ? { linkedFacultyId } : {}),
-            }
-          : u
-      )
+      (list || []).map((u) => {
+        if (u.id !== userId) return u;
+        const personalEmail = u.personalEmail || u.email;
+        return {
+          ...u,
+          department: dept,
+          status: 'Approved',
+          personalEmail,
+          instituteEmail: reqInstEmail || u.instituteEmail || '',
+          enrollmentNumber: reqEnroll || u.enrollmentNumber || '',
+          email: reqInstEmail || u.email,
+          ...(u.role === 'Student' ? { linkedStudentId } : {}),
+          ...(u.role === 'Faculty' ? { linkedFacultyId } : {}),
+        };
+      })
     );
 
     const remote = await syncRemote(campusApi.approveUser(userId, onboardingConfig));
@@ -788,6 +838,109 @@ export function CampusProvider({ children }) {
     return { ok: true };
   };
 
+  const updateUserCredentials = async (userId, { instituteEmail = '', enrollmentNumber = '' }) => {
+    const cleanInst = String(instituteEmail || '').trim().toLowerCase();
+    const cleanEnroll = String(enrollmentNumber || '').trim();
+    const target = (data.users || []).find((u) => u.id === userId);
+    if (!target) return { ok: false, message: 'User not found.' };
+
+    if (cleanInst) {
+      const emailCollision = (data.users || []).some(
+        (u) =>
+          u.id !== userId &&
+          (u.instituteEmail?.toLowerCase() === cleanInst || u.email?.toLowerCase() === cleanInst)
+      );
+      if (emailCollision) {
+        return { ok: false, message: `Institute email "${cleanInst}" is already in use.` };
+      }
+    }
+
+    if (cleanEnroll) {
+      const enrollCollision = (data.users || []).some(
+        (u) => u.id !== userId && u.enrollmentNumber?.toLowerCase() === cleanEnroll.toLowerCase()
+      );
+      if (enrollCollision) {
+        return { ok: false, message: `Enrollment number "${cleanEnroll}" is already assigned.` };
+      }
+    }
+
+    if (backendConnectedRef.current) {
+      const remote = await syncRemote(
+        campusApi.updateUserCredentials(userId, {
+          instituteEmail: cleanInst,
+          enrollmentNumber: cleanEnroll,
+        })
+      );
+      if (remote && !remote.networkError) {
+        if (!remote.ok) {
+          return { ok: false, message: remote.message || 'Failed to update credentials.' };
+        }
+        if (remote.user) {
+          updateCollection('users', (list) =>
+            (list || []).map((u) => (u.id === userId ? remote.user : u))
+          );
+        }
+        if (remote.student) {
+          updateCollection('students', (list) =>
+            (list || []).map((s) => (s.id === remote.student.id ? remote.student : s))
+          );
+        }
+        if (remote.faculty) {
+          updateCollection('faculty', (list) =>
+            (list || []).map((f) => (f.id === remote.faculty.id ? remote.faculty : f))
+          );
+        }
+        return { ok: true, user: remote.user };
+      }
+    }
+
+    const personalEmail = target.personalEmail || target.email;
+    const nextUser = {
+      ...target,
+      personalEmail,
+      instituteEmail: cleanInst,
+      enrollmentNumber: cleanEnroll,
+      email: cleanInst || personalEmail,
+    };
+
+    updateCollection('users', (list) => (list || []).map((u) => (u.id === userId ? nextUser : u)));
+
+    if (target.role === 'Student') {
+      const studentId = target.linkedStudentId || target.id;
+      updateCollection('students', (list) =>
+        (list || []).map((s) =>
+          s.id === studentId || s.email?.toLowerCase() === personalEmail.toLowerCase()
+            ? {
+                ...s,
+                personalEmail: s.personalEmail || personalEmail,
+                instituteEmail: cleanInst,
+                email: cleanInst || s.personalEmail || s.email,
+                enrollmentNumber: cleanEnroll,
+                ...(cleanEnroll ? { roll: cleanEnroll } : {}),
+              }
+            : s
+        )
+      );
+    } else if (target.role === 'Faculty') {
+      const facId = target.linkedFacultyId || target.id;
+      updateCollection('faculty', (list) =>
+        (list || []).map((f) =>
+          f.id === facId || f.email?.toLowerCase() === personalEmail.toLowerCase()
+            ? {
+                ...f,
+                personalEmail: f.personalEmail || personalEmail,
+                instituteEmail: cleanInst,
+                email: cleanInst || f.personalEmail || f.email,
+                ...(cleanEnroll ? { employeeId: cleanEnroll } : {}),
+              }
+            : f
+        )
+      );
+    }
+
+    return { ok: true, user: nextUser };
+  };
+
   const rejectUserAccount = (userId) => {
     updateCollection('users', (list) =>
       (list || []).map((u) =>
@@ -808,6 +961,8 @@ export function CampusProvider({ children }) {
     const newStudent = {
       ...student,
       id: student.id || `STU-${String(Date.now()).slice(-4)}`,
+      status: student.status || 'Active',
+      batch: student.batch || (Number(student.semester) % 2 === 0 ? 'even' : 'odd'),
       attendance: student.attendance || DEFAULT_STUDENT_ATTENDANCE,
     };
     updateCollection('students', (list) => [newStudent, ...list]);
@@ -815,11 +970,57 @@ export function CampusProvider({ children }) {
     return newStudent;
   };
 
-  const updateStudent = (id, patch) => {
+  const updateStudent = async (id, patch) => {
+    const normalizedPatch = { ...patch };
+    if (normalizedPatch.instituteEmail !== undefined) {
+      normalizedPatch.instituteEmail = String(normalizedPatch.instituteEmail || '').trim().toLowerCase();
+      if (normalizedPatch.instituteEmail) normalizedPatch.email = normalizedPatch.instituteEmail;
+    }
+    if (normalizedPatch.enrollmentNumber !== undefined) {
+      normalizedPatch.enrollmentNumber = String(normalizedPatch.enrollmentNumber || '').trim();
+    }
+
     updateCollection('students', (list) =>
-      list.map((s) => (s.id === id ? { ...s, ...patch } : s))
+      list.map((s) => (s.id === id ? { ...s, ...normalizedPatch } : s))
     );
-    syncRemote(campusApi.updateItem('students', id, patch));
+
+    // Sync linked user locally if relevant fields changed
+    updateCollection('users', (list) =>
+      (list || []).map((u) => {
+        if (u.linkedStudentId !== id && u.id !== id) return u;
+        const personalEmail = u.personalEmail || u.email;
+        return {
+          ...u,
+          ...(normalizedPatch.name ? { name: normalizedPatch.name } : {}),
+          ...(normalizedPatch.department ? { department: normalizedPatch.department } : {}),
+          ...(normalizedPatch.instituteEmail !== undefined
+            ? {
+                personalEmail,
+                instituteEmail: normalizedPatch.instituteEmail,
+                email: normalizedPatch.instituteEmail || personalEmail,
+              }
+            : {}),
+          ...(normalizedPatch.enrollmentNumber !== undefined
+            ? { enrollmentNumber: normalizedPatch.enrollmentNumber }
+            : {}),
+        };
+      })
+    );
+
+    const remote = await syncRemote(campusApi.updateItem('students', id, normalizedPatch));
+    if (remote?.ok) {
+      if (remote.item) {
+        updateCollection('students', (list) =>
+          list.map((s) => (s.id === id ? remote.item : s))
+        );
+      }
+      if (remote.user) {
+        updateCollection('users', (list) =>
+          (list || []).map((u) => (u.id === remote.user.id ? remote.user : u))
+        );
+      }
+    }
+    return remote || { ok: true };
   };
 
   const deleteStudent = (id) => {
@@ -832,17 +1033,60 @@ export function CampusProvider({ children }) {
     const newMember = {
       ...member,
       id: member.id || `FAC-${String(Date.now()).slice(-4)}`,
+      status: member.status || 'Active',
     };
     updateCollection('faculty', (list) => [newMember, ...list]);
     syncRemote(campusApi.createItem('faculty', newMember));
     return newMember;
   };
 
-  const updateFaculty = (id, patch) => {
+  const updateFaculty = async (id, patch) => {
+    const normalizedPatch = { ...patch };
+    if (normalizedPatch.instituteEmail !== undefined) {
+      normalizedPatch.instituteEmail = String(normalizedPatch.instituteEmail || '').trim().toLowerCase();
+      if (normalizedPatch.instituteEmail) normalizedPatch.email = normalizedPatch.instituteEmail;
+    }
+
     updateCollection('faculty', (list) =>
-      list.map((f) => (f.id === id ? { ...f, ...patch } : f))
+      list.map((f) => (f.id === id ? { ...f, ...normalizedPatch } : f))
     );
-    syncRemote(campusApi.updateItem('faculty', id, patch));
+
+    updateCollection('users', (list) =>
+      (list || []).map((u) => {
+        if (u.linkedFacultyId !== id && u.id !== id) return u;
+        const personalEmail = u.personalEmail || u.email;
+        return {
+          ...u,
+          ...(normalizedPatch.name ? { name: normalizedPatch.name } : {}),
+          ...(normalizedPatch.department ? { department: normalizedPatch.department } : {}),
+          ...(normalizedPatch.instituteEmail !== undefined
+            ? {
+                personalEmail,
+                instituteEmail: normalizedPatch.instituteEmail,
+                email: normalizedPatch.instituteEmail || personalEmail,
+              }
+            : {}),
+          ...(normalizedPatch.employeeId !== undefined
+            ? { enrollmentNumber: normalizedPatch.employeeId }
+            : {}),
+        };
+      })
+    );
+
+    const remote = await syncRemote(campusApi.updateItem('faculty', id, normalizedPatch));
+    if (remote?.ok) {
+      if (remote.item) {
+        updateCollection('faculty', (list) =>
+          list.map((f) => (f.id === id ? remote.item : f))
+        );
+      }
+      if (remote.user) {
+        updateCollection('users', (list) =>
+          (list || []).map((u) => (u.id === remote.user.id ? remote.user : u))
+        );
+      }
+    }
+    return remote || { ok: true };
   };
 
   const deleteFaculty = (id) => {
@@ -850,22 +1094,96 @@ export function CampusProvider({ children }) {
     syncRemote(campusApi.deleteItem('faculty', id));
   };
 
-  // Timetable CRUD
-  const addTimetableSlot = (slot) => {
+  // Timetable CRUD (with Conflict Detection)
+  const addTimetableSlot = async (slot) => {
+    const conflicts = detectTimetableConflicts(slot, data.timetable || [], null);
+    const allowOverride = Boolean(slot.allowOverride);
+    const overrideReason = String(slot.overrideReason || '').trim();
+
+    if (conflicts.length > 0 && (!allowOverride || !overrideReason)) {
+      return {
+        ok: false,
+        code: 'TIMETABLE_CONFLICT',
+        conflicts,
+        message: 'Scheduling conflict detected. Resolve overlaps or provide an override reason.',
+      };
+    }
+
     const newSlot = {
       ...slot,
       id: slot.id || `TT-${String(Date.now()).slice(-4)}`,
+      hasConflictOverride: conflicts.length > 0 && allowOverride,
+      overrideReason: conflicts.length > 0 && allowOverride ? overrideReason : '',
     };
+    delete newSlot.allowOverride;
+
+    if (backendConnectedRef.current) {
+      const remote = await syncRemote(
+        campusApi.createItem('timetable', {
+          ...newSlot,
+          allowOverride,
+          overrideReason,
+        })
+      );
+      if (remote && !remote.networkError) {
+        if (!remote.ok) {
+          return remote;
+        }
+        const saved = remote.item || newSlot;
+        updateCollection('timetable', (list) => [...list, saved]);
+        return { ok: true, item: saved };
+      }
+    }
+
     updateCollection('timetable', (list) => [...list, newSlot]);
-    syncRemote(campusApi.createItem('timetable', newSlot));
-    return newSlot;
+    return { ok: true, item: newSlot };
   };
 
-  const updateTimetableSlot = (id, patch) => {
+  const updateTimetableSlot = async (id, patch) => {
+    const existing = (data.timetable || []).find((s) => s.id === id);
+    const mergedCandidate = { ...existing, ...patch };
+    const conflicts = detectTimetableConflicts(mergedCandidate, data.timetable || [], id);
+    const allowOverride = Boolean(patch.allowOverride);
+    const overrideReason = String(patch.overrideReason || '').trim();
+
+    if (conflicts.length > 0 && (!allowOverride || !overrideReason)) {
+      return {
+        ok: false,
+        code: 'TIMETABLE_CONFLICT',
+        conflicts,
+        message: 'Scheduling conflict detected. Resolve overlaps or provide an override reason.',
+      };
+    }
+
+    const cleanPatch = {
+      ...patch,
+      hasConflictOverride: conflicts.length > 0 && allowOverride,
+      overrideReason: conflicts.length > 0 && allowOverride ? overrideReason : '',
+    };
+    delete cleanPatch.allowOverride;
+
+    if (backendConnectedRef.current) {
+      const remote = await syncRemote(
+        campusApi.updateItem('timetable', id, {
+          ...cleanPatch,
+          allowOverride,
+          overrideReason,
+        })
+      );
+      if (remote && !remote.networkError) {
+        if (!remote.ok) return remote;
+        const saved = remote.item || { ...existing, ...cleanPatch };
+        updateCollection('timetable', (list) =>
+          list.map((slot) => (slot.id === id ? saved : slot))
+        );
+        return { ok: true, item: saved };
+      }
+    }
+
     updateCollection('timetable', (list) =>
-      list.map((slot) => (slot.id === id ? { ...slot, ...patch } : slot))
+      list.map((slot) => (slot.id === id ? { ...slot, ...cleanPatch } : slot))
     );
-    syncRemote(campusApi.updateItem('timetable', id, patch));
+    return { ok: true, item: { ...existing, ...cleanPatch } };
   };
 
   const deleteTimetableSlot = (id) => {
@@ -947,6 +1265,7 @@ export function CampusProvider({ children }) {
     updateCollection('assignments', (list) =>
       list.map((asg) => {
         if (asg.id !== assignmentId) return asg;
+        const defaultHC = asg.hardCopyRequired ? 'Pending Hard Copy' : 'Not Required';
         const submissions = Array.isArray(asg.submissions) ? [...asg.submissions] : [];
         const idx = submissions.findIndex((s) => s.studentId === submissionPayload.studentId);
         const entry = {
@@ -954,10 +1273,25 @@ export function CampusProvider({ children }) {
           submittedAt: today,
           status: 'Submitted',
           marks: null,
+          grade: '',
           feedback: '',
+          hardCopyStatus: defaultHC,
+          hardCopyReceivedDate: '',
+          hardCopyNotes: '',
         };
         if (idx >= 0) {
-          submissions[idx] = { ...submissions[idx], ...entry };
+          const prev = submissions[idx];
+          submissions[idx] = {
+            ...prev,
+            ...entry,
+            status: prev.status === 'Graded' ? 'Graded' : 'Submitted',
+            marks: prev.status === 'Graded' ? prev.marks : null,
+            grade: prev.status === 'Graded' ? prev.grade || '' : '',
+            feedback: prev.status === 'Graded' ? prev.feedback || '' : '',
+            hardCopyStatus: prev.hardCopyStatus || defaultHC,
+            hardCopyReceivedDate: prev.hardCopyReceivedDate || '',
+            hardCopyNotes: prev.hardCopyNotes || '',
+          };
         } else {
           submissions.push(entry);
         }
@@ -975,19 +1309,60 @@ export function CampusProvider({ children }) {
   };
 
   const gradeAssignmentSubmission = async (assignmentId, gradePayload) => {
+    const today = new Date().toISOString().slice(0, 10);
     updateCollection('assignments', (list) =>
       list.map((asg) => {
         if (asg.id !== assignmentId) return asg;
         const maxMarks = Number(asg.maxMarks) || 25;
-        const numericMarks = Math.min(maxMarks, Math.max(0, Number(gradePayload.marks) || 0));
+        const hasMarksUpdate =
+          gradePayload.marks !== undefined &&
+          gradePayload.marks !== null &&
+          gradePayload.marks !== '';
+        const numericMarks = hasMarksUpdate
+          ? Math.min(maxMarks, Math.max(0, Number(gradePayload.marks) || 0))
+          : null;
+        const resolvedGrade =
+          gradePayload.grade !== undefined && String(gradePayload.grade).trim() !== ''
+            ? String(gradePayload.grade).trim()
+            : hasMarksUpdate
+            ? computeLetterGrade(numericMarks, maxMarks)
+            : '';
+
         const submissions = Array.isArray(asg.submissions) ? [...asg.submissions] : [];
         const idx = submissions.findIndex((s) => s.studentId === gradePayload.studentId);
+        const prev = idx >= 0 ? submissions[idx] : null;
+
+        const nextHCStatus = HARD_COPY_STATUSES.includes(gradePayload.hardCopyStatus)
+          ? gradePayload.hardCopyStatus
+          : prev?.hardCopyStatus || (asg.hardCopyRequired ? 'Pending Hard Copy' : 'Not Required');
+        const nextHCDate =
+          gradePayload.hardCopyReceivedDate !== undefined
+            ? String(gradePayload.hardCopyReceivedDate || '')
+            : nextHCStatus === 'Submitted Hard Copy' || nextHCStatus === 'Verified'
+            ? prev?.hardCopyReceivedDate || today
+            : prev?.hardCopyReceivedDate || '';
+        const nextHCNotes =
+          gradePayload.hardCopyNotes !== undefined
+            ? String(gradePayload.hardCopyNotes || '')
+            : prev?.hardCopyNotes || '';
+
         if (idx >= 0) {
           submissions[idx] = {
-            ...submissions[idx],
-            status: 'Graded',
-            marks: numericMarks,
-            feedback: gradePayload.feedback || '',
+            ...prev,
+            status: hasMarksUpdate ? 'Graded' : prev.status || 'Pending',
+            marks: hasMarksUpdate ? numericMarks : prev.marks ?? null,
+            grade: hasMarksUpdate ? resolvedGrade : prev.grade || '',
+            feedback:
+              gradePayload.feedback !== undefined
+                ? gradePayload.feedback
+                : prev.feedback || '',
+            gradedAt: hasMarksUpdate ? today : prev.gradedAt || '',
+            gradedBy: hasMarksUpdate
+              ? gradePayload.gradedBy || currentUser?.name || 'Faculty'
+              : prev.gradedBy || '',
+            hardCopyStatus: nextHCStatus,
+            hardCopyReceivedDate: nextHCDate,
+            hardCopyNotes: nextHCNotes,
           };
         } else {
           submissions.push({
@@ -996,21 +1371,32 @@ export function CampusProvider({ children }) {
             studentEmail: gradePayload.studentEmail || '',
             studentRoll: gradePayload.studentRoll || '',
             department: gradePayload.department || '',
-            submittedAt: new Date().toISOString().slice(0, 10),
-            submissionNote: 'Evaluated by Faculty',
+            submittedAt: hasMarksUpdate ? today : '',
+            submissionNote: hasMarksUpdate ? 'Evaluated by Faculty' : 'Physical / Roster Tracking Entry',
             fileName: '',
             fileType: '',
             fileData: '',
-            status: 'Graded',
-            marks: numericMarks,
+            status: hasMarksUpdate ? 'Graded' : 'Pending',
+            marks: hasMarksUpdate ? numericMarks : null,
+            grade: resolvedGrade,
             feedback: gradePayload.feedback || '',
+            gradedAt: hasMarksUpdate ? today : '',
+            gradedBy: hasMarksUpdate ? gradePayload.gradedBy || currentUser?.name || 'Faculty' : '',
+            hardCopyStatus: nextHCStatus,
+            hardCopyReceivedDate: nextHCDate,
+            hardCopyNotes: nextHCNotes,
           });
         }
         return { ...asg, submissions };
       })
     );
 
-    const remote = await syncRemote(campusApi.gradeAssignment(assignmentId, gradePayload));
+    const remote = await syncRemote(
+      campusApi.gradeAssignment(assignmentId, {
+        ...gradePayload,
+        gradedBy: gradePayload.gradedBy || currentUser?.name || 'Faculty',
+      })
+    );
     if (remote?.ok && remote.item) {
       updateCollection('assignments', (list) =>
         list.map((a) => (a.id === assignmentId ? remote.item : a))
@@ -1094,8 +1480,222 @@ export function CampusProvider({ children }) {
     syncRemote(campusApi.deleteItem('complaints', id));
   };
 
+  // ---------------- ADMIN BULK SEED & SEMESTER ROLL-OVER ----------------
+
+  const seedBulkStudents = async (mode = 'upsert') => {
+    if (backendConnectedRef.current) {
+      const remote = await syncRemote(campusApi.seedStudents(mode));
+      if (remote && !remote.networkError) {
+        if (!remote.ok) return remote;
+        if (Array.isArray(remote.students)) {
+          updateCollection('students', remote.students);
+        }
+        return remote;
+      }
+    }
+
+    const generated = generateBulkStudentsLocal(10);
+    const existing = data.students || [];
+    let removedCount = 0;
+    const baseList =
+      mode === 'reset-seeded'
+        ? existing.filter((s) => {
+            const isBulk = String(s.id || '').startsWith('STU-BULK-');
+            if (isBulk) removedCount += 1;
+            return !isBulk;
+          })
+        : existing;
+    const existingIds = new Set(baseList.map((s) => s.id));
+    const toInsert = generated.filter((s) => !existingIds.has(s.id));
+    const insertedCount = toInsert.length;
+    const nextStudents = [...baseList, ...toInsert];
+
+    setData((prev) => ({
+      ...prev,
+      students: nextStudents,
+    }));
+
+    return {
+      ok: true,
+      mode,
+      generatedCount: generated.length,
+      insertedCount,
+      removedCount,
+      totalStudents: nextStudents.length,
+      classCount: 30,
+    };
+  };
+
+  const runSemesterRollover = async ({ mode = 'odd-to-even', graduateFinalEven = false, label = '' } = {}) => {
+    if (backendConnectedRef.current) {
+      const remote = await syncRemote(
+        campusApi.semesterRollover({ mode, graduateFinalEven, label })
+      );
+      if (remote && !remote.networkError) {
+        if (!remote.ok) return remote;
+        setData((prev) => ({
+          ...prev,
+          students: remote.students || prev.students,
+          academicTerm: remote.academicTerm || prev.academicTerm,
+          rolloverHistory: remote.rolloverHistory || prev.rolloverHistory,
+        }));
+        return remote;
+      }
+    }
+
+    const snapshotStudents = JSON.parse(JSON.stringify(data.students || []));
+    const currentTerm = data.academicTerm || 'Odd Semester';
+    const nextTerm =
+      mode === 'odd-to-even'
+        ? 'Even Semester'
+        : currentTerm === 'Odd Semester'
+        ? 'Even Semester'
+        : 'Odd Semester';
+    const today = new Date().toISOString().slice(0, 10);
+
+    let promotedCount = 0;
+    let graduatedCount = 0;
+    let unchangedCount = 0;
+
+    const nextStudents = snapshotStudents.map((st) => {
+      if (st.status === 'Graduated' || st.status === 'Inactive') {
+        unchangedCount += 1;
+        return st;
+      }
+      const course =
+        st.course ||
+        inferCourse(st.courseSemester || '', st.department || '', st.roll || '') ||
+        'B.Tech Computer Science';
+      const maxSem = getMaxSemesterForCourse(course);
+      const curSem = Number(st.semester) || inferSemester(st) || 1;
+      const isOdd = curSem % 2 === 1;
+
+      if ((mode === 'odd-to-even' && isOdd) || mode === 'advance-all') {
+        if (curSem >= maxSem) {
+          graduatedCount += 1;
+          return { ...st, status: 'Graduated', graduatedAt: today };
+        }
+        const nextSem = curSem + 1;
+        const baseCourseName = st.courseSemester
+          ? st.courseSemester.replace(/\s*-\s*Sem(?:ester)?\s*\d+/i, '').trim()
+          : course;
+        promotedCount += 1;
+        return {
+          ...st,
+          semester: nextSem,
+          course,
+          courseSemester: `${baseCourseName || course} - Sem ${nextSem}`,
+          batch: nextSem % 2 === 1 ? 'odd' : 'even',
+        };
+      }
+      if (graduateFinalEven && curSem >= maxSem) {
+        graduatedCount += 1;
+        return { ...st, status: 'Graduated', graduatedAt: today };
+      }
+      unchangedCount += 1;
+      return st;
+    });
+
+    const summary = {
+      totalReviewed: snapshotStudents.length,
+      promotedCount,
+      graduatedCount,
+      unchangedCount,
+    };
+
+    const snapshotEntry = {
+      id: `ROLL-${String(Date.now()).slice(-6)}`,
+      createdAt: new Date().toISOString(),
+      label:
+        label ||
+        (mode === 'odd-to-even' ? 'Odd → Even Semester Roll-Over' : 'Full Semester Progression'),
+      mode,
+      academicTermBefore: currentTerm,
+      academicTermAfter: nextTerm,
+      summary,
+      snapshotCount: snapshotStudents.length,
+      studentsSnapshot: snapshotStudents,
+    };
+
+    setData((prev) => ({
+      ...prev,
+      students: nextStudents,
+      academicTerm: nextTerm,
+      rolloverHistory: [snapshotEntry, ...(prev.rolloverHistory || [])].slice(0, 10),
+    }));
+
+    return {
+      ok: true,
+      snapshotId: snapshotEntry.id,
+      academicTerm: nextTerm,
+      summary,
+    };
+  };
+
+  const undoSemesterRollover = async () => {
+    if (backendConnectedRef.current) {
+      const remote = await syncRemote(campusApi.undoSemesterRollover());
+      if (remote && !remote.networkError) {
+        if (!remote.ok) return remote;
+        setData((prev) => ({
+          ...prev,
+          students: remote.students || prev.students,
+          academicTerm: remote.academicTerm || 'Odd Semester',
+          rolloverHistory: remote.rolloverHistory || [],
+        }));
+        return remote;
+      }
+    }
+
+    const history = data.rolloverHistory || [];
+    if (history.length === 0) {
+      return { ok: false, message: 'No roll-over snapshot available to undo.' };
+    }
+    const [latest, ...rest] = history;
+    setData((prev) => ({
+      ...prev,
+      students: latest.studentsSnapshot || prev.students,
+      academicTerm: latest.academicTermBefore || 'Odd Semester',
+      rolloverHistory: rest,
+    }));
+    return { ok: true, restoredFrom: latest.id };
+  };
+
+  const resetSemesterRollover = async () => {
+    if (backendConnectedRef.current) {
+      const remote = await syncRemote(campusApi.resetSemesterRollover());
+      if (remote && !remote.networkError) {
+        if (!remote.ok) return remote;
+        setData((prev) => ({
+          ...prev,
+          students: remote.students || prev.students,
+          academicTerm: remote.academicTerm || 'Odd Semester',
+          rolloverHistory: [],
+        }));
+        return remote;
+      }
+    }
+
+    const history = data.rolloverHistory || [];
+    if (history.length === 0) {
+      return { ok: false, message: 'No pre-roll-over baseline snapshot found.' };
+    }
+    const earliest = history[history.length - 1];
+    setData((prev) => ({
+      ...prev,
+      students: earliest.studentsSnapshot || prev.students,
+      academicTerm: earliest.academicTermBefore || 'Odd Semester',
+      rolloverHistory: [],
+    }));
+    return { ok: true, restoredFrom: earliest.id };
+  };
+
   const resetDemoData = () => {
-    const fresh = JSON.parse(JSON.stringify(INITIAL_DATA));
+    const fresh = {
+      ...JSON.parse(JSON.stringify(INITIAL_DATA)),
+      academicTerm: 'Odd Semester',
+      rolloverHistory: [],
+    };
     setData(fresh);
     setCurrentUser(null);
     setActiveStudentId('STU-101');
@@ -1108,13 +1708,15 @@ export function CampusProvider({ children }) {
 
     syncRemote(campusApi.resetDemo()).then((remote) => {
       if (remote?.ok && remote.data) {
-        setData({ ...INITIAL_DATA, ...remote.data });
+        setData({ ...INITIAL_DATA, academicTerm: 'Odd Semester', rolloverHistory: [], ...remote.data });
       }
     });
   };
 
   const value = {
     data,
+    academicTerm: data.academicTerm || 'Odd Semester',
+    rolloverHistory: data.rolloverHistory || [],
     currentUser,
     activeRole,
     activeStudentId,
@@ -1131,9 +1733,15 @@ export function CampusProvider({ children }) {
     loginWithCredentials,
     registerNewAccount,
     approveUserAccount,
+    updateUserCredentials,
     rejectUserAccount,
     logout,
     resetDemoData,
+    // Admin bulk seed & roll-over
+    seedBulkStudents,
+    runSemesterRollover,
+    undoSemesterRollover,
+    resetSemesterRollover,
     // Students
     addStudent,
     updateStudent,

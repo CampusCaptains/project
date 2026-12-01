@@ -1,11 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ChevronLeft,
   ChevronRight,
+  Database,
   Mail,
+  Pencil,
   Phone,
   Plus,
+  RefreshCw,
   Search,
+  ShieldCheck,
   Trash2,
   UserCheck,
   X,
@@ -18,16 +23,29 @@ import {
   useCascadeFilter,
   useTableSort,
 } from '../components/CascadeFilterBar';
+import { BulkSeedStudentsModal, SemesterRolloverModal } from '../components/AdminAcademicOpsModals';
 import {
   ACADEMIC_DEPARTMENTS,
   getCoursesForDept,
   getSemestersForCourse,
+  inferBatch,
   inferCourse,
   inferSemester,
 } from '../utils/academicStructure';
 
+const STUDENT_STATUSES = ['Active', 'Graduated', 'On Leave', 'Inactive'];
+
 // ─── Detail Modal ────────────────────────────────────────────────────────────
-function StudentDetailModal({ student, onClose, activeRole, activeStudentId, setActiveStudentId, canManage, deleteStudent }) {
+function StudentDetailModal({
+  student,
+  onClose,
+  activeRole,
+  activeStudentId,
+  setActiveStudentId,
+  canManage,
+  onEdit,
+  deleteStudent,
+}) {
   if (!student) return null;
 
   const trackedAtt = (student.attendance || []).filter((a) => (a.total || 0) > 0);
@@ -36,6 +54,8 @@ function StudentDetailModal({ student, onClose, activeRole, activeStudentId, set
     : student.attendance?.length ? 100 : 0;
   const hasWarning = trackedAtt.some((a) => a.percentage < 75);
   const isCurrent = student.id === activeStudentId;
+  const studentStatus = student.status || 'Active';
+  const batchLabel = inferBatch(student) === 'even' ? 'Batch B (Even)' : 'Batch A (Odd)';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
@@ -49,7 +69,7 @@ function StudentDetailModal({ student, onClose, activeRole, activeStudentId, set
             <div>
               <h3 className="font-heading text-base font-bold text-slate-900">{student.name}</h3>
               <p className="font-code text-xs font-medium text-indigo-600">
-                {student.id} · {student.roll}
+                {student.id} · {student.enrollmentNumber || student.roll}
               </p>
             </div>
           </div>
@@ -67,10 +87,22 @@ function StudentDetailModal({ student, onClose, activeRole, activeStudentId, set
           {/* Badges */}
           <div className="flex flex-wrap gap-2">
             <span className="badge-indigo">Sem {student.semester} {student.section && `· ${student.section}`}</span>
+            <span className="badge-teal">{batchLabel}</span>
+            <span
+              className={
+                studentStatus === 'Graduated'
+                  ? 'badge-emerald'
+                  : studentStatus === 'Active'
+                  ? 'badge-indigo'
+                  : 'badge-amber'
+              }
+            >
+              {studentStatus}
+            </span>
             <span className={hasWarning ? 'badge-amber' : 'badge-emerald'}>
               {hasWarning && '⚠ '}Avg Attendance {avgAttendance}%
             </span>
-            {student.cgpa && <span className="badge-indigo">CGPA {student.cgpa}</span>}
+            {student.cgpa != null && <span className="badge-indigo">CGPA {student.cgpa}</span>}
             {student.feeStatus && (
               <span className={
                 student.feeStatus === 'Paid' ? 'badge-emerald' :
@@ -103,12 +135,34 @@ function StudentDetailModal({ student, onClose, activeRole, activeStudentId, set
             )}
           </div>
 
-          {/* Contact */}
+          {/* Credentials & Contact */}
           <div className="space-y-2">
-            {student.email && (
+            {(student.instituteEmail || student.enrollmentNumber) && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs space-y-1">
+                <p className="flex items-center gap-1.5 font-bold text-emerald-800">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Institute Credentials Assigned
+                </p>
+                {student.instituteEmail && (
+                  <p className="font-mono text-[11px] text-emerald-900">
+                    Institute Email: {student.instituteEmail}
+                  </p>
+                )}
+                {student.enrollmentNumber && (
+                  <p className="font-mono text-[11px] text-emerald-900">
+                    Enrollment No.: {student.enrollmentNumber}
+                  </p>
+                )}
+              </div>
+            )}
+            {(student.personalEmail || student.email) && (
               <div className="flex items-center gap-2 text-xs text-slate-600">
                 <Mail className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                <span className="truncate">{student.email}</span>
+                <span className="truncate">
+                  {student.instituteEmail && student.personalEmail && student.personalEmail !== student.instituteEmail
+                    ? `Personal: ${student.personalEmail}`
+                    : student.email}
+                </span>
               </div>
             )}
             {student.phone && (
@@ -160,7 +214,7 @@ function StudentDetailModal({ student, onClose, activeRole, activeStudentId, set
 
         {/* Footer actions */}
         <div className="flex items-center justify-between border-t border-slate-100 p-4">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {activeRole === 'admin' && (
               <button
                 type="button"
@@ -171,6 +225,16 @@ function StudentDetailModal({ student, onClose, activeRole, activeStudentId, set
               >
                 <UserCheck className="h-3.5 w-3.5" />
                 {isCurrent ? 'Active Preview' : 'Set as Preview'}
+              </button>
+            )}
+            {canManage && (
+              <button
+                type="button"
+                onClick={() => { onEdit(student); onClose(); }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Edit
               </button>
             )}
             {canManage && student.id !== 'STU-101' && (
@@ -197,6 +261,27 @@ function StudentDetailModal({ student, onClose, activeRole, activeStudentId, set
   );
 }
 
+const EMPTY_STUDENT_FORM = () => ({
+  name: '',
+  roll: '',
+  enrollmentNumber: '',
+  department: ACADEMIC_DEPARTMENTS[0],
+  course: getCoursesForDept(ACADEMIC_DEPARTMENTS[0])[0] || 'B.Tech Computer Science',
+  semester: 5,
+  batch: 'odd',
+  section: 'A',
+  status: 'Active',
+  email: '',
+  instituteEmail: '',
+  phone: '',
+  cgpa: '8.50',
+  mentor: 'Dr. Meera Krishnan',
+  hostel: 'Aryabhatta Block - Room 201',
+  totalFee: '68500',
+  paidAmount: '0',
+  feeStatus: 'Pending',
+});
+
 // ─── Main Page ───────────────────────────────────────────────────────────────
 export default function StudentsPage({ globalSearch = '' }) {
   const {
@@ -207,17 +292,23 @@ export default function StudentsPage({ globalSearch = '' }) {
     visibleStudents,
     facultyDepartments,
     addStudent,
+    updateStudent,
     deleteStudent,
   } = useCampus();
 
   const [localSearch, setLocalSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
-  const [detailStudent, setDetailStudent] = useState(null);
+  const [editingStudent, setEditingStudent] = useState(null);
+  const [detailStudentId, setDetailStudentId] = useState(null);
+  const [rolloverOpen, setRolloverOpen] = useState(false);
+  const [bulkSeedOpen, setBulkSeedOpen] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
 
   const isAdmin = activeRole === 'admin';
   const isFaculty = activeRole === 'faculty';
   const isStudent = activeRole === 'student';
-  // Only Admin can enroll or remove students; Faculty get dept-scoped read-only roster
+  // Only Admin can enroll, edit, or remove students; Faculty get dept-scoped read-only roster
   const canManage = isAdmin;
 
   const allowedDepts = useMemo(() => {
@@ -230,19 +321,7 @@ export default function StudentsPage({ globalSearch = '' }) {
   const cascade = useCascadeFilter(isFaculty ? allowedDepts : []);
   const { sortKey, sortDir, toggleSort } = useTableSort('roll', 'asc');
 
-  const [form, setForm] = useState({
-    name: '',
-    roll: '',
-    department: ACADEMIC_DEPARTMENTS[0],
-    course: getCoursesForDept(ACADEMIC_DEPARTMENTS[0])[0] || 'B.Tech Computer Science',
-    semester: 5,
-    section: 'A',
-    email: '',
-    phone: '',
-    cgpa: '8.50',
-    mentor: 'Dr. Meera Krishnan',
-    hostel: 'Aryabhatta Block - Room 201',
-  });
+  const [form, setForm] = useState(EMPTY_STUDENT_FORM);
 
   const query = (localSearch || globalSearch).trim().toLowerCase();
 
@@ -263,7 +342,9 @@ export default function StudentsPage({ globalSearch = '' }) {
         !query ||
         student.name.toLowerCase().includes(query) ||
         student.roll.toLowerCase().includes(query) ||
+        (student.enrollmentNumber || '').toLowerCase().includes(query) ||
         (student.email || '').toLowerCase().includes(query) ||
+        (student.instituteEmail || '').toLowerCase().includes(query) ||
         (student.department || '').toLowerCase().includes(query) ||
         (student.courseSemester || '').toLowerCase().includes(query);
       return matchesQuery;
@@ -279,31 +360,99 @@ export default function StudentsPage({ globalSearch = '' }) {
     });
   }, [visibleStudents, isStudent, cascade, query, sortKey, sortDir]);
 
-  const handleSubmit = (e) => {
+  useEffect(() => {
+    setPage(1);
+  }, [query, cascade.dept, cascade.course, cascade.semester, pageSize]);
+
+  const totalPages =
+    pageSize === 'all' ? 1 : Math.max(1, Math.ceil(filteredStudents.length / Number(pageSize || 50)));
+  const safePage = Math.min(page, totalPages);
+  const paginatedStudents = useMemo(() => {
+    if (pageSize === 'all') return filteredStudents;
+    const size = Number(pageSize) || 50;
+    const start = (safePage - 1) * size;
+    return filteredStudents.slice(start, start + size);
+  }, [filteredStudents, pageSize, safePage]);
+
+  const detailStudent = useMemo(
+    () => (detailStudentId ? visibleStudents.find((s) => s.id === detailStudentId) || null : null),
+    [visibleStudents, detailStudentId]
+  );
+
+  const openAddModal = () => {
+    if (!canManage) return;
+    setEditingStudent(null);
+    setForm(EMPTY_STUDENT_FORM());
+    setModalOpen(true);
+  };
+
+  const openEditModal = (student) => {
+    if (!canManage || !student) return;
+    const inferredCourse =
+      student.course ||
+      inferCourse(student.courseSemester || '', student.department || '', student.roll || '') ||
+      getCoursesForDept(student.department || ACADEMIC_DEPARTMENTS[0])[0] ||
+      'B.Tech Computer Science';
+    const inferredSem = inferSemester(student) || 5;
+    setEditingStudent(student);
+    setForm({
+      name: student.name || '',
+      roll: student.roll || '',
+      enrollmentNumber: student.enrollmentNumber || '',
+      department: student.department || ACADEMIC_DEPARTMENTS[0],
+      course: inferredCourse,
+      semester: inferredSem,
+      batch: inferBatch(student),
+      section: student.section || 'A',
+      status: student.status || 'Active',
+      email: student.personalEmail || student.email || '',
+      instituteEmail: student.instituteEmail || '',
+      phone: student.phone || '',
+      cgpa: student.cgpa != null ? String(student.cgpa) : '8.00',
+      mentor: student.mentor || '',
+      hostel: student.hostel || '',
+      totalFee: student.totalFee != null ? String(student.totalFee) : '68500',
+      paidAmount: student.paidAmount != null ? String(student.paidAmount) : '0',
+      feeStatus: student.feeStatus || 'Pending',
+    });
+    setModalOpen(true);
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!canManage) return;
     if (!form.name.trim() || !form.roll.trim()) return;
     const semNum = Number(form.semester) || 5;
-    addStudent({
-      ...form,
+    const payload = {
+      name: form.name.trim(),
+      roll: form.roll.trim(),
+      enrollmentNumber: form.enrollmentNumber.trim(),
+      department: form.department,
+      course: form.course,
       semester: semNum,
+      batch: form.batch || (semNum % 2 === 0 ? 'even' : 'odd'),
       courseSemester: `${form.course} - Sem ${semNum}`,
+      section: form.section.trim() || 'A',
+      status: form.status || 'Active',
+      email: form.instituteEmail.trim().toLowerCase() || form.email.trim().toLowerCase(),
+      personalEmail: form.email.trim().toLowerCase(),
+      instituteEmail: form.instituteEmail.trim().toLowerCase(),
+      phone: form.phone.trim(),
       cgpa: Number(form.cgpa) || 8.0,
-    });
-    const defaultDept = ACADEMIC_DEPARTMENTS[0];
-    setForm({
-      name: '',
-      roll: '',
-      department: defaultDept,
-      course: getCoursesForDept(defaultDept)[0] || 'B.Tech Computer Science',
-      semester: 5,
-      section: 'A',
-      email: '',
-      phone: '',
-      cgpa: '8.50',
-      mentor: 'Dr. Meera Krishnan',
-      hostel: 'Aryabhatta Block - Room 201',
-    });
+      mentor: form.mentor.trim(),
+      hostel: form.hostel.trim(),
+      totalFee: Number(form.totalFee) || 0,
+      paidAmount: Number(form.paidAmount) || 0,
+      feeStatus: form.feeStatus || 'Pending',
+    };
+
+    if (editingStudent) {
+      await updateStudent(editingStudent.id, payload);
+    } else {
+      addStudent(payload);
+    }
+    setForm(EMPTY_STUDENT_FORM());
+    setEditingStudent(null);
     setModalOpen(false);
   };
 
@@ -340,14 +489,32 @@ export default function StudentsPage({ globalSearch = '' }) {
             )}
 
             {canManage && (
-              <button
-                type="button"
-                onClick={() => setModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-800"
-              >
-                <Plus className="h-4 w-4" />
-                Add Student
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setRolloverOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Roll-Over
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkSeedOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-teal-700"
+                >
+                  <Database className="h-3.5 w-3.5" />
+                  Bulk Seed (300)
+                </button>
+                <button
+                  type="button"
+                  onClick={openAddModal}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-800"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add Student
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -430,20 +597,21 @@ export default function StudentsPage({ globalSearch = '' }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
-              {filteredStudents.map((student) => {
+              {paginatedStudents.map((student) => {
                 const { avgAttendance, hasWarning } = getStudentAtt(student);
                 const isCurrent = student.id === activeStudentId;
+                const studentStatus = student.status || 'Active';
 
                 return (
                   <tr
                     key={student.id}
                     className={`table-row-clickable ${isCurrent ? 'bg-indigo-50/40' : ''}`}
-                    onClick={() => setDetailStudent(student)}
+                    onClick={() => setDetailStudentId(student.id)}
                   >
                     {/* Enrollment / ID */}
                     <td className="px-4 py-3.5">
                       <span className="font-code text-xs font-semibold text-indigo-700">
-                        {student.roll}
+                        {student.enrollmentNumber || student.roll}
                       </span>
                       <br />
                       <span className="font-code text-[11px] text-slate-400">{student.id}</span>
@@ -455,7 +623,14 @@ export default function StudentsPage({ globalSearch = '' }) {
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-xs font-bold text-indigo-700">
                           {student.name.split(' ').slice(0, 2).map((n) => n[0]).join('')}
                         </div>
-                        <span className="font-medium text-slate-900">{student.name}</span>
+                        <div className="min-w-0">
+                          <span className="font-medium text-slate-900">{student.name}</span>
+                          {studentStatus !== 'Active' && (
+                            <span className="ml-2 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-200">
+                              {studentStatus}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </td>
 
@@ -477,7 +652,7 @@ export default function StudentsPage({ globalSearch = '' }) {
                           {hasWarning && <AlertCircle className="inline h-3 w-3 mr-0.5" />}
                           {avgAttendance}% att.
                         </span>
-                        {student.cgpa && (
+                        {student.cgpa != null && (
                           <span className="badge-indigo">CGPA {student.cgpa}</span>
                         )}
                       </div>
@@ -489,12 +664,22 @@ export default function StudentsPage({ globalSearch = '' }) {
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={(e) => { e.stopPropagation(); setDetailStudent(student); }}
+                            onClick={(e) => { e.stopPropagation(); setDetailStudentId(student.id); }}
                             className="rounded-lg p-1.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600"
                             title="View details"
                           >
                             <ChevronRight className="h-4 w-4" />
                           </button>
+                          {canManage && (
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); openEditModal(student); }}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-indigo-50 hover:text-indigo-700"
+                              title="Edit student"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                          )}
                           {canManage && student.id !== 'STU-101' && (
                             <button
                               type="button"
@@ -520,30 +705,85 @@ export default function StudentsPage({ globalSearch = '' }) {
             </div>
           )}
         </div>
+
+        {/* Pagination Bar (helpful for ~300+ records) */}
+        {filteredStudents.length > 25 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-4 py-3 text-xs text-slate-600">
+            <div className="flex items-center gap-2">
+              <span>Rows per page:</span>
+              <select
+                value={String(pageSize)}
+                onChange={(e) =>
+                  setPageSize(e.target.value === 'all' ? 'all' : Number(e.target.value))
+                }
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 focus:outline-none"
+              >
+                <option value="25">25</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+                <option value="all">All ({filteredStudents.length})</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <span>
+                Page <strong>{safePage}</strong> of <strong>{totalPages}</strong> ({filteredStudents.length} total)
+              </span>
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="rounded-lg border border-slate-200 bg-white p-1 hover:bg-slate-100 disabled:opacity-40"
+                aria-label="Previous page"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="rounded-lg border border-slate-200 bg-white p-1 hover:bg-slate-100 disabled:opacity-40"
+                aria-label="Next page"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ── Detail Modal ────────────────────────────────────────────────────── */}
       {detailStudent && (
         <StudentDetailModal
           student={detailStudent}
-          onClose={() => setDetailStudent(null)}
+          onClose={() => setDetailStudentId(null)}
           activeRole={activeRole}
           activeStudentId={activeStudentId}
           setActiveStudentId={setActiveStudentId}
           canManage={canManage}
+          onEdit={openEditModal}
           deleteStudent={deleteStudent}
         />
       )}
 
-      {/* ── Add Student Modal ───────────────────────────────────────────────── */}
+      {/* ── Add / Edit Student Modal ────────────────────────────────────────── */}
       {modalOpen && canManage && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="font-heading text-base font-bold text-slate-900">Add New Student</h3>
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-heading text-base font-bold text-slate-900">
+                  {editingStudent ? `Edit Student — ${editingStudent.name}` : 'Add New Student'}
+                </h3>
+                {editingStudent && (
+                  <p className="font-mono text-[11px] text-slate-500">ID: {editingStudent.id}</p>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
+                onClick={() => {
+                  setModalOpen(false);
+                  setEditingStudent(null);
+                }}
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
               >
                 <X className="h-5 w-5" />
@@ -551,7 +791,7 @@ export default function StudentsPage({ globalSearch = '' }) {
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-3.5">
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">Full Name *</label>
                   <input
@@ -571,7 +811,17 @@ export default function StudentsPage({ globalSearch = '' }) {
                     value={form.roll}
                     onChange={(e) => setForm({ ...form, roll: e.target.value })}
                     placeholder="e.g. CS202418"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Enrollment Number</label>
+                  <input
+                    type="text"
+                    value={form.enrollmentNumber}
+                    onChange={(e) => setForm({ ...form, enrollmentNumber: e.target.value })}
+                    placeholder="e.g. ENR2026CS01"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
               </div>
@@ -623,7 +873,14 @@ export default function StudentsPage({ globalSearch = '' }) {
                   <label className="mb-1 block text-xs font-semibold text-slate-700">Semester</label>
                   <select
                     value={String(form.semester)}
-                    onChange={(e) => setForm({ ...form, semester: Number(e.target.value) })}
+                    onChange={(e) => {
+                      const nextSem = Number(e.target.value);
+                      setForm({
+                        ...form,
+                        semester: nextSem,
+                        batch: nextSem % 2 === 0 ? 'even' : 'odd',
+                      });
+                    }}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   >
                     {getSemestersForCourse(form.course).map((s) => (
@@ -633,17 +890,70 @@ export default function StudentsPage({ globalSearch = '' }) {
                 </div>
               </div>
 
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Batch</label>
+                  <select
+                    value={form.batch}
+                    onChange={(e) => setForm({ ...form, batch: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="odd">Batch A (Odd)</option>
+                    <option value="even">Batch B (Even)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Section</label>
+                  <input
+                    type="text"
+                    value={form.section}
+                    onChange={(e) => setForm({ ...form, section: e.target.value })}
+                    placeholder="A"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Status</label>
+                  <select
+                    value={form.status}
+                    onChange={(e) => setForm({ ...form, status: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  >
+                    {STUDENT_STATUSES.map((st) => (
+                      <option key={st} value={st}>{st}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">University Email</label>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Institute Email (for Credential Swap)
+                  </label>
+                  <input
+                    type="email"
+                    value={form.instituteEmail}
+                    onChange={(e) => setForm({ ...form, instituteEmail: e.target.value })}
+                    placeholder="name@smartcampus.edu.in"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Personal / Primary Email
+                  </label>
                   <input
                     type="email"
                     value={form.email}
                     onChange={(e) => setForm({ ...form, email: e.target.value })}
-                    placeholder="kabir@smartcampus.edu.in"
+                    placeholder="kabir@gmail.com"
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">Phone Number</label>
                   <input
@@ -654,9 +964,6 @@ export default function StudentsPage({ globalSearch = '' }) {
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">CGPA</label>
                   <input
@@ -680,10 +987,37 @@ export default function StudentsPage({ globalSearch = '' }) {
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Hostel / Commute</label>
+                  <input
+                    type="text"
+                    value={form.hostel}
+                    onChange={(e) => setForm({ ...form, hostel: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Fee Status</label>
+                  <select
+                    value={form.feeStatus}
+                    onChange={(e) => setForm({ ...form, feeStatus: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="Paid">Paid</option>
+                    <option value="Partial">Partial</option>
+                    <option value="Pending">Pending</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
                 <button
                   type="button"
-                  onClick={() => setModalOpen(false)}
+                  onClick={() => {
+                    setModalOpen(false);
+                    setEditingStudent(null);
+                  }}
                   className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
                 >
                   Cancel
@@ -692,12 +1026,20 @@ export default function StudentsPage({ globalSearch = '' }) {
                   type="submit"
                   className="rounded-xl bg-indigo-700 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-800"
                 >
-                  Save Student
+                  {editingStudent ? 'Save Changes' : 'Save Student'}
                 </button>
               </div>
             </form>
           </div>
         </div>
+      )}
+
+      {/* Admin Roll-Over & Bulk Seed Modals */}
+      {canManage && (
+        <>
+          <SemesterRolloverModal open={rolloverOpen} onClose={() => setRolloverOpen(false)} />
+          <BulkSeedStudentsModal open={bulkSeedOpen} onClose={() => setBulkSeedOpen(false)} />
+        </>
       )}
     </div>
   );

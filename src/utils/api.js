@@ -73,6 +73,39 @@ export const campusApi = {
       method: 'POST',
     }),
 
+  updateUserCredentials: (userId, payload) =>
+    apiRequest(`/api/auth/users/${encodeURIComponent(userId)}/credentials`, {
+      method: 'PATCH',
+      body: payload,
+      timeoutMs: 10000,
+    }),
+
+  seedStudents: (mode = 'upsert') =>
+    apiRequest('/api/admin/seed-students', {
+      method: 'POST',
+      body: { mode },
+      timeoutMs: 30000,
+    }),
+
+  semesterRollover: (payload = {}) =>
+    apiRequest('/api/admin/semester-rollover', {
+      method: 'POST',
+      body: payload,
+      timeoutMs: 25000,
+    }),
+
+  undoSemesterRollover: () =>
+    apiRequest('/api/admin/semester-rollover/undo', {
+      method: 'POST',
+      timeoutMs: 25000,
+    }),
+
+  resetSemesterRollover: () =>
+    apiRequest('/api/admin/semester-rollover/reset', {
+      method: 'POST',
+      timeoutMs: 25000,
+    }),
+
   submitAssignment: (assignmentId, payload) =>
     apiRequest(`/api/assignments/${encodeURIComponent(assignmentId)}/submit`, {
       method: 'POST',

@@ -236,6 +236,27 @@ export function inferSemester(record) {
   return null;
 }
 
+export function getMaxSemesterForCourse(course = '') {
+  const sems = SEMESTERS_BY_COURSE[course];
+  if (Array.isArray(sems) && sems.length > 0) {
+    return Math.max(...sems);
+  }
+  const lower = String(course || '').toLowerCase();
+  if (lower.includes('m.tech')) return 4;
+  if (lower.includes('bca') || lower.includes('mca') || lower.includes('b.sc') || lower.includes('diploma')) return 6;
+  return 8;
+}
+
+export function inferBatch(record) {
+  if (!record) return 'odd';
+  const raw = String(record.batch || '').trim().toLowerCase();
+  if (raw === 'even' || raw.includes('batch b')) return 'even';
+  if (raw === 'odd' || raw.includes('batch a')) return 'odd';
+  const sem = inferSemester(record);
+  if (sem != null) return sem % 2 === 0 ? 'even' : 'odd';
+  return 'odd';
+}
+
 // ─── 2. Navigation role permissions ──────────────────────────────────────────
 
 /**

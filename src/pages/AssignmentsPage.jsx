@@ -28,8 +28,16 @@ import {
   useTableSort,
 } from '../components/CascadeFilterBar';
 import { ACADEMIC_DEPARTMENTS, inferSemester } from '../utils/academicStructure';
+import { computeLetterGrade, HARD_COPY_STATUSES } from '../utils/studentBulkSeed';
 
 const STATUS_FILTERS = ['All', 'Pending', 'Submitted', 'Graded'];
+
+const HARD_COPY_BADGE_STYLES = {
+  'Not Required': 'bg-slate-100 text-slate-600 ring-slate-200',
+  'Pending Hard Copy': 'bg-amber-50 text-amber-800 ring-amber-200',
+  'Submitted Hard Copy': 'bg-indigo-50 text-indigo-700 ring-indigo-200',
+  Verified: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+};
 
 export default function AssignmentsPage({ globalSearch = '' }) {
   const {
@@ -91,6 +99,7 @@ export default function AssignmentsPage({ globalSearch = '' }) {
       'Computer Science',
     dueDate: '2026-12-08',
     maxMarks: 25,
+    hardCopyRequired: false,
     description: '',
   });
   const [createAttachment, setCreateAttachment] = useState(null);
@@ -155,9 +164,11 @@ export default function AssignmentsPage({ globalSearch = '' }) {
       const sub = getStudentSubmission(item);
       return sub?.status || 'Pending';
     }
-    const subs = item.submissions || [];
-    if (subs.length > 0 && subs.every((s) => s.status === 'Graded')) return 'Graded';
-    if (subs.length > 0) return 'Submitted';
+    const digitalSubs = (item.submissions || []).filter(
+      (s) => s.status === 'Submitted' || s.status === 'Graded'
+    );
+    if (digitalSubs.length > 0 && digitalSubs.every((s) => s.status === 'Graded')) return 'Graded';
+    if (digitalSubs.length > 0) return 'Submitted';
     return 'Pending';
   };
 
@@ -241,6 +252,12 @@ export default function AssignmentsPage({ globalSearch = '' }) {
       if (key === 'marks') {
         return row.submission?.marks != null ? Number(row.submission.marks) : -1;
       }
+      if (key === 'hardCopyStatus') {
+        return (
+          row.submission?.hardCopyStatus ||
+          (reviewingAssignment.hardCopyRequired ? 'Pending Hard Copy' : 'Not Required')
+        );
+      }
       return row?.[key];
     });
   }, [reviewingAssignment, canManage, activeRole, visibleStudents, data.students, reviewSortKey, reviewSortDir]);
@@ -256,6 +273,7 @@ export default function AssignmentsPage({ globalSearch = '' }) {
         first?.targetDepartment || currentUser?.department || 'Computer Science',
       dueDate: '2026-12-08',
       maxMarks: 25,
+      hardCopyRequired: false,
       description: '',
     });
     setCreateAttachment(null);
@@ -302,6 +320,7 @@ export default function AssignmentsPage({ globalSearch = '' }) {
       department: form.department,
       dueDate: form.dueDate,
       maxMarks: Number(form.maxMarks) || 25,
+      hardCopyRequired: Boolean(form.hardCopyRequired),
       faculty: currentUser?.name || 'Faculty',
       createdBy: currentUser?.name || 'Faculty',
       createdById: currentUser?.id || '',
@@ -373,34 +392,78 @@ export default function AssignmentsPage({ globalSearch = '' }) {
 
   const openReviewModal = (item) => {
     setReviewingAssignmentId(item.id);
+    const defaultHC = item.hardCopyRequired ? 'Pending Hard Copy' : 'Not Required';
     const drafts = {};
     (item.submissions || []).forEach((s) => {
       drafts[s.studentId] = {
         marks: s.marks !== null && s.marks !== undefined ? String(s.marks) : '',
+        grade:
+          s.grade ||
+          (s.marks !== null && s.marks !== undefined
+            ? computeLetterGrade(s.marks, item.maxMarks)
+            : ''),
         feedback: s.feedback || '',
+        hardCopyStatus: s.hardCopyStatus || defaultHC,
+        hardCopyReceivedDate: s.hardCopyReceivedDate || '',
+        hardCopyNotes: s.hardCopyNotes || '',
         savedMsg: '',
       };
     });
     setGradeDrafts(drafts);
   };
 
-  const updateDraft = (studentId, key, value) => {
-    setGradeDrafts((prev) => ({
-      ...prev,
-      [studentId]: {
-        marks: prev[studentId]?.marks ?? '',
-        feedback: prev[studentId]?.feedback ?? '',
+  const updateDraft = (studentId, key, value, maxMarks = 25, defaultHC = 'Not Required') => {
+    setGradeDrafts((prev) => {
+      const existing = prev[studentId] || {
+        marks: '',
+        grade: '',
+        feedback: '',
+        hardCopyStatus: defaultHC,
+        hardCopyReceivedDate: '',
+        hardCopyNotes: '',
+      };
+      const next = {
+        ...existing,
         savedMsg: '',
         [key]: value,
-      },
-    }));
+      };
+      if (key === 'marks') {
+        next.grade = value === '' ? '' : computeLetterGrade(value, maxMarks);
+      }
+      if (
+        key === 'hardCopyStatus' &&
+        (value === 'Submitted Hard Copy' || value === 'Verified') &&
+        !existing.hardCopyReceivedDate
+      ) {
+        next.hardCopyReceivedDate = new Date().toISOString().slice(0, 10);
+      }
+      return {
+        ...prev,
+        [studentId]: next,
+      };
+    });
   };
 
   const handleSaveStudentGrade = async (row) => {
     if (!reviewingAssignment) return;
-    const draft = gradeDrafts[row.studentId] || {};
+    const defaultHC = reviewingAssignment.hardCopyRequired ? 'Pending Hard Copy' : 'Not Required';
+    const draft = gradeDrafts[row.studentId] || {
+      marks:
+        row.submission?.marks !== null && row.submission?.marks !== undefined
+          ? String(row.submission.marks)
+          : '',
+      grade: row.submission?.grade || '',
+      feedback: row.submission?.feedback || '',
+      hardCopyStatus: row.submission?.hardCopyStatus || defaultHC,
+      hardCopyReceivedDate: row.submission?.hardCopyReceivedDate || '',
+      hardCopyNotes: row.submission?.hardCopyNotes || '',
+    };
     const maxMarks = Number(reviewingAssignment.maxMarks) || 25;
-    const numeric = Math.min(maxMarks, Math.max(0, Number(draft.marks) || 0));
+    const hasMarks = draft.marks !== '' && draft.marks !== null && draft.marks !== undefined;
+    const numeric = hasMarks ? Math.min(maxMarks, Math.max(0, Number(draft.marks) || 0)) : null;
+    const resolvedGrade = hasMarks
+      ? draft.grade?.trim() || computeLetterGrade(numeric, maxMarks)
+      : draft.grade?.trim() || '';
 
     setSavingStudentId(row.studentId);
     try {
@@ -411,13 +474,19 @@ export default function AssignmentsPage({ globalSearch = '' }) {
         studentRoll: row.studentRoll,
         department: row.department,
         marks: numeric,
+        grade: resolvedGrade,
         feedback: draft.feedback || '',
+        hardCopyStatus: draft.hardCopyStatus || defaultHC,
+        hardCopyReceivedDate: draft.hardCopyReceivedDate || '',
+        hardCopyNotes: draft.hardCopyNotes || '',
+        gradedBy: currentUser?.name || 'Faculty',
       });
       setGradeDrafts((prev) => ({
         ...prev,
         [row.studentId]: {
-          marks: String(numeric),
-          feedback: draft.feedback || '',
+          ...draft,
+          marks: hasMarks ? String(numeric) : '',
+          grade: resolvedGrade,
           savedMsg: 'Saved',
         },
       }));
@@ -527,7 +596,9 @@ export default function AssignmentsPage({ globalSearch = '' }) {
           const deptStudentsCount = (data.students || []).filter(
             (st) => !item.department || departmentsMatch(st.department, item.department)
           ).length;
-          const submittedCount = (item.submissions || []).length;
+          const submittedCount = (item.submissions || []).filter(
+            (s) => s.status === 'Submitted' || s.status === 'Graded'
+          ).length;
           const gradedCount = (item.submissions || []).filter(
             (s) => s.status === 'Graded'
           ).length;
@@ -577,6 +648,14 @@ export default function AssignmentsPage({ globalSearch = '' }) {
                   {item.description}
                 </p>
 
+                {canManage && item.hardCopyRequired && (
+                  <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
+                    Hard Copy Required •{' '}
+                    {(item.submissions || []).filter((s) => s.hardCopyStatus === 'Verified' || s.hardCopyStatus === 'Submitted Hard Copy').length}{' '}
+                    received
+                  </div>
+                )}
+
                 {item.fileData && item.fileName && (
                   <button
                     type="button"
@@ -588,34 +667,70 @@ export default function AssignmentsPage({ globalSearch = '' }) {
                   </button>
                 )}
 
-                {/* Student submission / feedback summary */}
-                {isStudent && mySub && (
-                  <div className="mt-3 space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/80 p-3 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-700">
-                        Your Submission ({mySub.submittedAt})
-                      </span>
-                      {mySub.fileData && mySub.fileName && (
-                        <button
-                          type="button"
-                          onClick={() => downloadBase64File(mySub.fileData, mySub.fileName)}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline"
-                        >
-                          <Download className="h-3 w-3" />
-                          {mySub.fileName}
-                        </button>
+                {/* Student submission / grade / hard-copy tracking summary */}
+                {isStudent && (mySub || item.hardCopyRequired) && (() => {
+                  const hcStatus =
+                    mySub?.hardCopyStatus ||
+                    (item.hardCopyRequired ? 'Pending Hard Copy' : 'Not Required');
+                  const hcBadge =
+                    HARD_COPY_BADGE_STYLES[hcStatus] || HARD_COPY_BADGE_STYLES['Not Required'];
+                  const letterGrade =
+                    mySub?.grade ||
+                    (mySub?.marks != null
+                      ? computeLetterGrade(mySub.marks, item.maxMarks)
+                      : '');
+                  return (
+                    <div className="mt-3 space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/80 p-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-700">
+                          {mySub?.submittedAt
+                            ? `Your Submission (${mySub.submittedAt})`
+                            : 'Submission & Physical Tracking'}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${hcBadge}`}
+                          >
+                            Hard Copy: {hcStatus}
+                          </span>
+                          {mySub?.fileData && mySub?.fileName && (
+                            <button
+                              type="button"
+                              onClick={() => downloadBase64File(mySub.fileData, mySub.fileName)}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline"
+                            >
+                              <Download className="h-3 w-3" />
+                              {mySub.fileName}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {mySub?.submissionNote && (
+                        <p className="text-[11px] text-slate-600">{mySub.submissionNote}</p>
+                      )}
+                      {mySub?.hardCopyReceivedDate && (
+                        <p className="text-[11px] text-slate-500">
+                          Hard Copy Received: <strong>{mySub.hardCopyReceivedDate}</strong>
+                          {mySub.hardCopyNotes ? ` — ${mySub.hardCopyNotes}` : ''}
+                        </p>
+                      )}
+                      {!mySub?.hardCopyReceivedDate && mySub?.hardCopyNotes && (
+                        <p className="text-[11px] text-slate-500">
+                          Hard Copy Note: {mySub.hardCopyNotes}
+                        </p>
+                      )}
+                      {mySub?.status === 'Graded' && (
+                        <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2 text-[11px] text-emerald-900">
+                          <strong>
+                            Graded: {mySub.marks}/{item.maxMarks}
+                            {letterGrade ? ` (Grade ${letterGrade})` : ''}
+                          </strong>
+                          {mySub.feedback ? ` — ${mySub.feedback}` : ''}
+                        </div>
                       )}
                     </div>
-                    {mySub.submissionNote && (
-                      <p className="text-[11px] text-slate-600">{mySub.submissionNote}</p>
-                    )}
-                    {mySub.status === 'Graded' && mySub.feedback && (
-                      <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2 text-[11px] text-emerald-900">
-                        <strong>Faculty Feedback:</strong> {mySub.feedback}
-                      </div>
-                    )}
-                  </div>
-                )}
+                  );
+                })()}
               </div>
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
@@ -626,12 +741,16 @@ export default function AssignmentsPage({ globalSearch = '' }) {
                   </span>
                   <span className="font-semibold text-slate-800">
                     {isStudent && mySub?.status === 'Graded' && mySub?.marks !== null
-                      ? `Score: ${mySub.marks}/${item.maxMarks}`
+                      ? `Score: ${mySub.marks}/${item.maxMarks}${
+                          mySub.grade || computeLetterGrade(mySub.marks, item.maxMarks)
+                            ? ` (${mySub.grade || computeLetterGrade(mySub.marks, item.maxMarks)})`
+                            : ''
+                        }`
                       : `Max: ${item.maxMarks}`}
                   </span>
                 </div>
 
-                {isStudent && !mySub && (
+                {isStudent && (!mySub || mySub.status === 'Pending') && (
                   <button
                     type="button"
                     onClick={() => openSubmitModal(item)}
@@ -813,6 +932,16 @@ export default function AssignmentsPage({ globalSearch = '' }) {
                 />
               </div>
 
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.hardCopyRequired)}
+                  onChange={(e) => setForm({ ...form, hardCopyRequired: e.target.checked })}
+                  className="rounded border-slate-300 text-indigo-600"
+                />
+                <span>Require Physical Hard-Copy Submission (defaults student roster to Pending Hard Copy)</span>
+              </label>
+
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                   Optional Attachment (PDF/DOC/Image, max 4 MB)
@@ -976,12 +1105,18 @@ export default function AssignmentsPage({ globalSearch = '' }) {
                     >
                       Status <SortIcon colKey="status" sortKey={reviewSortKey} sortDir={reviewSortDir} />
                     </th>
-                    <th className="px-3 py-3">Submission &amp; File</th>
+                    <th className="px-3 py-3">Digital Submission</th>
                     <th
                       onClick={() => toggleReviewSort('marks')}
                       className="cursor-pointer select-none px-3 py-3 hover:text-indigo-700"
                     >
-                      Marks (/ {reviewingAssignment.maxMarks}) <SortIcon colKey="marks" sortKey={reviewSortKey} sortDir={reviewSortDir} />
+                      Marks / Grade <SortIcon colKey="marks" sortKey={reviewSortKey} sortDir={reviewSortDir} />
+                    </th>
+                    <th
+                      onClick={() => toggleReviewSort('hardCopyStatus')}
+                      className="cursor-pointer select-none px-3 py-3 hover:text-indigo-700"
+                    >
+                      Hard-Copy Tracking <SortIcon colKey="hardCopyStatus" sortKey={reviewSortKey} sortDir={reviewSortDir} />
                     </th>
                     <th className="px-3 py-3">Feedback</th>
                     <th className="px-3 py-3 text-right">Action</th>
@@ -989,13 +1124,24 @@ export default function AssignmentsPage({ globalSearch = '' }) {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {reviewRoster.map((row) => {
+                    const defaultHC = reviewingAssignment.hardCopyRequired
+                      ? 'Pending Hard Copy'
+                      : 'Not Required';
                     const draft = gradeDrafts[row.studentId] || {
                       marks:
                         row.submission?.marks !== null &&
                         row.submission?.marks !== undefined
                           ? String(row.submission.marks)
                           : '',
+                      grade:
+                        row.submission?.grade ||
+                        (row.submission?.marks != null
+                          ? computeLetterGrade(row.submission.marks, reviewingAssignment.maxMarks)
+                          : ''),
                       feedback: row.submission?.feedback || '',
+                      hardCopyStatus: row.submission?.hardCopyStatus || defaultHC,
+                      hardCopyReceivedDate: row.submission?.hardCopyReceivedDate || '',
+                      hardCopyNotes: row.submission?.hardCopyNotes || '',
                       savedMsg: '',
                     };
                     const sub = row.submission;
@@ -1024,8 +1170,8 @@ export default function AssignmentsPage({ globalSearch = '' }) {
                           )}
                         </td>
 
-                        <td className="max-w-xs px-3 py-3">
-                          {sub ? (
+                        <td className="max-w-[200px] px-3 py-3">
+                          {sub && (sub.submissionNote || sub.fileData) ? (
                             <div className="space-y-1.5">
                               {sub.submissionNote && (
                                 <p className="text-[11px] text-slate-600">
@@ -1057,17 +1203,96 @@ export default function AssignmentsPage({ globalSearch = '' }) {
                         </td>
 
                         <td className="px-3 py-3">
-                          <input
-                            type="number"
-                            min="0"
-                            max={reviewingAssignment.maxMarks}
-                            value={draft.marks}
-                            onChange={(e) =>
-                              updateDraft(row.studentId, 'marks', e.target.value)
-                            }
-                            placeholder="0"
-                            className="w-20 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold focus:border-indigo-500 focus:outline-none"
-                          />
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              min="0"
+                              max={reviewingAssignment.maxMarks}
+                              value={draft.marks}
+                              onChange={(e) =>
+                                updateDraft(
+                                  row.studentId,
+                                  'marks',
+                                  e.target.value,
+                                  reviewingAssignment.maxMarks,
+                                  defaultHC
+                                )
+                              }
+                              placeholder={`/ ${reviewingAssignment.maxMarks}`}
+                              className="w-16 rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold focus:border-indigo-500 focus:outline-none"
+                            />
+                            <input
+                              type="text"
+                              value={draft.grade}
+                              onChange={(e) =>
+                                updateDraft(
+                                  row.studentId,
+                                  'grade',
+                                  e.target.value,
+                                  reviewingAssignment.maxMarks,
+                                  defaultHC
+                                )
+                              }
+                              placeholder="Grade"
+                              className="w-14 rounded-lg border border-slate-200 px-2 py-1.5 text-center font-mono text-xs font-bold uppercase focus:border-indigo-500 focus:outline-none"
+                            />
+                          </div>
+                        </td>
+
+                        <td className="px-3 py-3">
+                          <div className="space-y-1.5 min-w-[180px]">
+                            <select
+                              value={draft.hardCopyStatus}
+                              onChange={(e) =>
+                                updateDraft(
+                                  row.studentId,
+                                  'hardCopyStatus',
+                                  e.target.value,
+                                  reviewingAssignment.maxMarks,
+                                  defaultHC
+                                )
+                              }
+                              className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold focus:border-indigo-500 focus:outline-none"
+                            >
+                              {HARD_COPY_STATUSES.map((hc) => (
+                                <option key={hc} value={hc}>
+                                  {hc}
+                                </option>
+                              ))}
+                            </select>
+                            <div className="flex gap-1">
+                              <input
+                                type="date"
+                                value={draft.hardCopyReceivedDate}
+                                onChange={(e) =>
+                                  updateDraft(
+                                    row.studentId,
+                                    'hardCopyReceivedDate',
+                                    e.target.value,
+                                    reviewingAssignment.maxMarks,
+                                    defaultHC
+                                  )
+                                }
+                                title="Hard-copy received date"
+                                className="w-28 rounded-lg border border-slate-200 px-1.5 py-1 text-[10px] focus:border-indigo-500 focus:outline-none"
+                              />
+                              <input
+                                type="text"
+                                value={draft.hardCopyNotes}
+                                onChange={(e) =>
+                                  updateDraft(
+                                    row.studentId,
+                                    'hardCopyNotes',
+                                    e.target.value,
+                                    reviewingAssignment.maxMarks,
+                                    defaultHC
+                                  )
+                                }
+                                placeholder="Receipt / desk note..."
+                                className="w-28 rounded-lg border border-slate-200 px-2 py-1 text-[11px] focus:border-indigo-500 focus:outline-none"
+                              />
+                            </div>
+                          </div>
                         </td>
 
                         <td className="px-3 py-3">
@@ -1075,10 +1300,16 @@ export default function AssignmentsPage({ globalSearch = '' }) {
                             type="text"
                             value={draft.feedback}
                             onChange={(e) =>
-                              updateDraft(row.studentId, 'feedback', e.target.value)
+                              updateDraft(
+                                row.studentId,
+                                'feedback',
+                                e.target.value,
+                                reviewingAssignment.maxMarks,
+                                defaultHC
+                              )
                             }
                             placeholder="Optional feedback..."
-                            className="w-44 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+                            className="w-36 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
                           />
                         </td>
 
