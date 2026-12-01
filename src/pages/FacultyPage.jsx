@@ -2,18 +2,23 @@ import { useMemo, useState } from 'react';
 import {
   BookOpen,
   ChevronRight,
-  Clock,
+  Lock,
   Mail,
-  MapPin,
   Phone,
   Plus,
   Search,
   Trash2,
   X,
 } from 'lucide-react';
-import { CAMPUS_DEPARTMENTS, departmentsMatch, useCampus } from '../context/CampusContext';
-
-const DEPARTMENTS = ['All', ...CAMPUS_DEPARTMENTS];
+import { useCampus } from '../context/CampusContext';
+import {
+  CascadeFilterBar,
+  SortIcon,
+  sortRows,
+  useCascadeFilter,
+  useTableSort,
+} from '../components/CascadeFilterBar';
+import { ACADEMIC_DEPARTMENTS } from '../utils/academicStructure';
 
 // ─── Detail Modal ────────────────────────────────────────────────────────────
 function FacultyDetailModal({ member, onClose, canManage, deleteFaculty }) {
@@ -151,15 +156,17 @@ function FacultyDetailModal({ member, onClose, canManage, deleteFaculty }) {
 // ─── Main Page ───────────────────────────────────────────────────────────────
 export default function FacultyPage({ globalSearch = '' }) {
   const { data, activeRole, addFaculty, deleteFaculty } = useCampus();
-  const [departmentFilter, setDepartmentFilter] = useState('All');
   const [localSearch, setLocalSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [detailMember, setDetailMember] = useState(null);
 
+  const cascade = useCascadeFilter();
+  const { sortKey, sortDir, toggleSort } = useTableSort('id', 'asc');
+
   const [form, setForm] = useState({
     name: '',
     designation: 'Assistant Professor',
-    department: 'Computer Science',
+    department: ACADEMIC_DEPARTMENTS[0],
     subjects: '',
     officeHours: 'Mon & Wed, 3:00 PM – 4:30 PM',
     cabin: 'Academic Block A - Cabin 215',
@@ -172,21 +179,43 @@ export default function FacultyPage({ globalSearch = '' }) {
   const query = (localSearch || globalSearch).trim().toLowerCase();
 
   const filteredFaculty = useMemo(() => {
-    return data.faculty.filter((member) => {
-      const matchesDept =
-        departmentFilter === 'All' || departmentsMatch(member.department, departmentFilter);
+    const matched = (data.faculty || []).filter((member) => {
+      if (!cascade.filterFaculty(member)) return false;
       const matchesQuery =
         !query ||
         member.name.toLowerCase().includes(query) ||
         member.department.toLowerCase().includes(query) ||
-        member.subjects.some((s) => s.toLowerCase().includes(query));
-      return matchesDept && matchesQuery;
+        (member.subjects || []).some((s) => s.toLowerCase().includes(query));
+      return matchesQuery;
     });
-  }, [data.faculty, departmentFilter, query]);
+    return sortRows(matched, sortKey, sortDir, (row, key) => {
+      if (key === 'subjectsCount') {
+        return row.assignedSubjects?.length || row.subjects?.length || 0;
+      }
+      return row?.[key];
+    });
+  }, [data.faculty, cascade, query, sortKey, sortDir]);
+
+  // Strict guardrail: Faculty Management is restricted to Admin role only
+  if (!canManage) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+          <Lock className="h-5 w-5" />
+        </div>
+        <h2 className="mt-4 font-heading text-base font-bold text-slate-900">
+          Faculty Management Restricted
+        </h2>
+        <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
+          Institutional faculty records, assignments, and staff onboarding controls are accessible only to Campus Administrators.
+        </p>
+      </div>
+    );
+  }
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!form.name.trim()) return;
+    if (!canManage || !form.name.trim()) return;
     addFaculty({
       ...form,
       subjects: form.subjects
@@ -198,7 +227,7 @@ export default function FacultyPage({ globalSearch = '' }) {
     setForm({
       name: '',
       designation: 'Assistant Professor',
-      department: 'Computer Science',
+      department: ACADEMIC_DEPARTMENTS[0],
       subjects: '',
       officeHours: 'Mon & Wed, 3:00 PM – 4:30 PM',
       cabin: 'Academic Block A - Cabin 215',
@@ -211,59 +240,48 @@ export default function FacultyPage({ globalSearch = '' }) {
 
   return (
     <div className="space-y-6">
-      {/* Header & Department Pills */}
-      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center">
-        <div>
-          <h2 className="font-heading text-lg font-bold text-slate-900">Faculty Directory</h2>
-          <p className="text-xs text-slate-500">
-            Department heads, professors, office hours, and course allocations
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Search */}
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={localSearch}
-              onChange={(e) => setLocalSearch(e.target.value)}
-              placeholder="Search faculty..."
-              className="rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-xs text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
-            />
+      {/* Header & Cascade Filter Bar */}
+      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="font-heading text-lg font-bold text-slate-900">Faculty Directory</h2>
+            <p className="text-xs text-slate-500">
+              Department heads, professors, office hours, and course allocations
+            </p>
           </div>
 
-          {/* Dept filter pills */}
-          {DEPARTMENTS.map((dept) => (
-            <button
-              key={dept}
-              type="button"
-              onClick={() => setDepartmentFilter(dept)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                departmentFilter === dept
-                  ? 'bg-indigo-700 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
-              }`}
-            >
-              {dept}
-            </button>
-          ))}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Search */}
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={localSearch}
+                onChange={(e) => setLocalSearch(e.target.value)}
+                placeholder="Search faculty..."
+                className="rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-xs text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
+              />
+            </div>
 
-          {canManage ? (
             <button
               type="button"
               onClick={() => setModalOpen(true)}
-              className="ml-1 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+              className="ml-1 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
             >
               <Plus className="h-4 w-4" />
               Add Faculty
             </button>
-          ) : (
-            <span className="rounded-xl bg-slate-100 px-3 py-1.5 text-[11px] font-medium text-slate-500">
-              Admin role required to add faculty
-            </span>
-          )}
+          </div>
         </div>
+
+        <CascadeFilterBar
+          filterState={cascade}
+          depts={ACADEMIC_DEPARTMENTS}
+          showCourse={false}
+          showSemester={false}
+          recordCount={filteredFaculty.length}
+          recordLabel="faculty member"
+        />
       </div>
 
       {/* ── Faculty Table ───────────────────────────────────────────────────── */}
@@ -272,23 +290,41 @@ export default function FacultyPage({ globalSearch = '' }) {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50 text-left">
-                <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  Faculty ID
+                <th
+                  onClick={() => toggleSort('id')}
+                  className="cursor-pointer select-none px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:text-indigo-700"
+                >
+                  Faculty ID <SortIcon colKey="id" sortKey={sortKey} sortDir={sortDir} />
                 </th>
-                <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  Name
+                <th
+                  onClick={() => toggleSort('name')}
+                  className="cursor-pointer select-none px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:text-indigo-700"
+                >
+                  Name <SortIcon colKey="name" sortKey={sortKey} sortDir={sortDir} />
                 </th>
-                <th className="hidden px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 md:table-cell">
-                  Department
+                <th
+                  onClick={() => toggleSort('department')}
+                  className="hidden cursor-pointer select-none px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:text-indigo-700 md:table-cell"
+                >
+                  Department <SortIcon colKey="department" sortKey={sortKey} sortDir={sortDir} />
                 </th>
-                <th className="hidden px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 lg:table-cell">
-                  Designation
+                <th
+                  onClick={() => toggleSort('designation')}
+                  className="hidden cursor-pointer select-none px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:text-indigo-700 lg:table-cell"
+                >
+                  Designation <SortIcon colKey="designation" sortKey={sortKey} sortDir={sortDir} />
                 </th>
-                <th className="hidden px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 xl:table-cell">
-                  Exp (yrs)
+                <th
+                  onClick={() => toggleSort('experienceYears')}
+                  className="hidden cursor-pointer select-none px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:text-indigo-700 xl:table-cell"
+                >
+                  Exp (yrs) <SortIcon colKey="experienceYears" sortKey={sortKey} sortDir={sortDir} />
                 </th>
-                <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  Subjects
+                <th
+                  onClick={() => toggleSort('subjectsCount')}
+                  className="cursor-pointer select-none px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:text-indigo-700"
+                >
+                  Subjects <SortIcon colKey="subjectsCount" sortKey={sortKey} sortDir={sortDir} />
                 </th>
                 {canManage && (
                   <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 text-right">
@@ -447,7 +483,7 @@ export default function FacultyPage({ globalSearch = '' }) {
                     onChange={(e) => setForm({ ...form, department: e.target.value })}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   >
-                    {DEPARTMENTS.filter((d) => d !== 'All').map((d) => (
+                    {ACADEMIC_DEPARTMENTS.map((d) => (
                       <option key={d} value={d}>{d}</option>
                     ))}
                   </select>

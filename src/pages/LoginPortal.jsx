@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useCampus } from '../context/CampusContext';
 import ApproveAccountModal from '../components/ApproveAccountModal';
+import { ACADEMIC_DEPARTMENTS } from '../utils/academicStructure';
 
 const DEMO_CREDENTIALS = [
   {
@@ -38,12 +39,7 @@ const DEMO_CREDENTIALS = [
   },
 ];
 
-const DEPARTMENTS = [
-  'Computer Science',
-  'Information Technology',
-  'Electronics & Comm.',
-  'Mechanical Engineering',
-];
+const DEPARTMENTS = ACADEMIC_DEPARTMENTS;
 
 export default function LoginPortal({ onNavigate }) {
   const {

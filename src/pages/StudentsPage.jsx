@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ChevronRight,
   Mail,
-  MapPin,
   Phone,
   Plus,
   Search,
@@ -11,7 +10,21 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { CAMPUS_DEPARTMENTS, departmentsMatch, useCampus } from '../context/CampusContext';
+import { useCampus } from '../context/CampusContext';
+import {
+  CascadeFilterBar,
+  SortIcon,
+  sortRows,
+  useCascadeFilter,
+  useTableSort,
+} from '../components/CascadeFilterBar';
+import {
+  ACADEMIC_DEPARTMENTS,
+  getCoursesForDept,
+  getSemestersForCourse,
+  inferCourse,
+  inferSemester,
+} from '../utils/academicStructure';
 
 // ─── Detail Modal ────────────────────────────────────────────────────────────
 function StudentDetailModal({ student, onClose, activeRole, activeStudentId, setActiveStudentId, canManage, deleteStudent }) {
@@ -198,14 +211,30 @@ export default function StudentsPage({ globalSearch = '' }) {
   } = useCampus();
 
   const [localSearch, setLocalSearch] = useState('');
-  const [departmentFilter, setDepartmentFilter] = useState('All');
   const [modalOpen, setModalOpen] = useState(false);
   const [detailStudent, setDetailStudent] = useState(null);
+
+  const isAdmin = activeRole === 'admin';
+  const isFaculty = activeRole === 'faculty';
+  const isStudent = activeRole === 'student';
+  // Only Admin can enroll or remove students; Faculty get dept-scoped read-only roster
+  const canManage = isAdmin;
+
+  const allowedDepts = useMemo(() => {
+    if (isFaculty && facultyDepartments.length > 0) {
+      return facultyDepartments;
+    }
+    return ACADEMIC_DEPARTMENTS;
+  }, [isFaculty, facultyDepartments]);
+
+  const cascade = useCascadeFilter(isFaculty ? allowedDepts : []);
+  const { sortKey, sortDir, toggleSort } = useTableSort('roll', 'asc');
 
   const [form, setForm] = useState({
     name: '',
     roll: '',
-    department: facultyDepartments[0] || 'Computer Science',
+    department: ACADEMIC_DEPARTMENTS[0],
+    course: getCoursesForDept(ACADEMIC_DEPARTMENTS[0])[0] || 'B.Tech Computer Science',
     semester: 5,
     section: 'A',
     email: '',
@@ -215,56 +244,7 @@ export default function StudentsPage({ globalSearch = '' }) {
     hostel: 'Aryabhatta Block - Room 201',
   });
 
-  const canManage = activeRole === 'admin' || activeRole === 'faculty';
   const query = (localSearch || globalSearch).trim().toLowerCase();
-
-  const deptFilterOptions = useMemo(() => {
-    if (activeRole === 'faculty') {
-      return facultyDepartments.length > 1
-        ? ['All', ...facultyDepartments]
-        : facultyDepartments;
-    }
-    return ['All', ...CAMPUS_DEPARTMENTS];
-  }, [activeRole, facultyDepartments]);
-
-  const filteredStudents = useMemo(() => {
-    return visibleStudents.filter((student) => {
-      const matchesDept =
-        activeRole !== 'admin' && facultyDepartments.length === 1
-          ? true
-          : departmentFilter === 'All' || departmentsMatch(student.department, departmentFilter);
-      const matchesQuery =
-        !query ||
-        student.name.toLowerCase().includes(query) ||
-        student.roll.toLowerCase().includes(query) ||
-        (student.email || '').toLowerCase().includes(query) ||
-        (student.department || '').toLowerCase().includes(query);
-      return matchesDept && matchesQuery;
-    });
-  }, [visibleStudents, activeRole, facultyDepartments, departmentFilter, query]);
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (!form.name.trim() || !form.roll.trim()) return;
-    addStudent({
-      ...form,
-      semester: Number(form.semester) || 5,
-      cgpa: Number(form.cgpa) || 8.0,
-    });
-    setForm({
-      name: '',
-      roll: '',
-      department: 'Computer Science',
-      semester: 5,
-      section: 'A',
-      email: '',
-      phone: '',
-      cgpa: '8.50',
-      mentor: 'Dr. Meera Krishnan',
-      hostel: 'Aryabhatta Block - Room 201',
-    });
-    setModalOpen(false);
-  };
 
   // Helper: compute per-student attendance info for table
   const getStudentAtt = (student) => {
@@ -276,26 +256,77 @@ export default function StudentsPage({ globalSearch = '' }) {
     return { avgAttendance, hasWarning };
   };
 
+  const filteredStudents = useMemo(() => {
+    const matched = visibleStudents.filter((student) => {
+      if (!isStudent && !cascade.filterStudent(student)) return false;
+      const matchesQuery =
+        !query ||
+        student.name.toLowerCase().includes(query) ||
+        student.roll.toLowerCase().includes(query) ||
+        (student.email || '').toLowerCase().includes(query) ||
+        (student.department || '').toLowerCase().includes(query) ||
+        (student.courseSemester || '').toLowerCase().includes(query);
+      return matchesQuery;
+    });
+    return sortRows(matched, sortKey, sortDir, (row, key) => {
+      if (key === 'course') {
+        return inferCourse(row.course || row.courseSemester || '', row.department || '', row.roll || '') || row.courseSemester || '';
+      }
+      if (key === 'semester') return inferSemester(row) ?? 0;
+      if (key === 'cgpa') return Number(row.cgpa ?? 0);
+      if (key === 'attendance') return getStudentAtt(row).avgAttendance;
+      return row?.[key];
+    });
+  }, [visibleStudents, isStudent, cascade, query, sortKey, sortDir]);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!canManage) return;
+    if (!form.name.trim() || !form.roll.trim()) return;
+    const semNum = Number(form.semester) || 5;
+    addStudent({
+      ...form,
+      semester: semNum,
+      courseSemester: `${form.course} - Sem ${semNum}`,
+      cgpa: Number(form.cgpa) || 8.0,
+    });
+    const defaultDept = ACADEMIC_DEPARTMENTS[0];
+    setForm({
+      name: '',
+      roll: '',
+      department: defaultDept,
+      course: getCoursesForDept(defaultDept)[0] || 'B.Tech Computer Science',
+      semester: 5,
+      section: 'A',
+      email: '',
+      phone: '',
+      cgpa: '8.50',
+      mentor: 'Dr. Meera Krishnan',
+      hostel: 'Aryabhatta Block - Room 201',
+    });
+    setModalOpen(false);
+  };
+
   return (
     <div className="space-y-6">
       {/* Header & Controls */}
-      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center">
-        <div>
-          <h2 className="font-heading text-lg font-bold text-slate-900">
-            {activeRole === 'student' ? 'My Student Profile' : 'Student Directory'}
-          </h2>
-          <p className="text-xs text-slate-500">
-            {activeRole === 'student'
-              ? 'Your verified academic enrollment and department record'
-              : activeRole === 'faculty'
-              ? `Department roster (${facultyDepartments.join(', ') || 'Assigned Dept'}) · ${filteredStudents.length} student${filteredStudents.length === 1 ? '' : 's'}`
-              : `Showing ${filteredStudents.length} of ${data.students.length} enrolled students`}
-          </p>
-        </div>
+      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="font-heading text-lg font-bold text-slate-900">
+              {isStudent ? 'My Student Profile' : 'Student Directory'}
+            </h2>
+            <p className="text-xs text-slate-500">
+              {isStudent
+                ? 'Your verified academic enrollment and department record'
+                : isFaculty
+                ? `Department roster (${facultyDepartments.join(', ') || 'Assigned Dept'}) · ${filteredStudents.length} student${filteredStudents.length === 1 ? '' : 's'}`
+                : `Showing ${filteredStudents.length} of ${data.students.length} enrolled students`}
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {activeRole !== 'student' && (
-            <>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {!isStudent && (
               <div className="relative">
                 <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
@@ -306,32 +337,31 @@ export default function StudentsPage({ globalSearch = '' }) {
                   className="rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-xs text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
                 />
               </div>
+            )}
 
-              <select
-                value={departmentFilter}
-                onChange={(e) => setDepartmentFilter(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none"
+            {canManage && (
+              <button
+                type="button"
+                onClick={() => setModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-800"
               >
-                {deptFilterOptions.map((dept) => (
-                  <option key={dept} value={dept}>
-                    {dept === 'All' && activeRole === 'faculty' ? 'All My Departments' : dept}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-
-          {canManage && (
-            <button
-              type="button"
-              onClick={() => setModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-800"
-            >
-              <Plus className="h-4 w-4" />
-              Add Student
-            </button>
-          )}
+                <Plus className="h-4 w-4" />
+                Add Student
+              </button>
+            )}
+          </div>
         </div>
+
+        {!isStudent && (
+          <CascadeFilterBar
+            filterState={cascade}
+            depts={allowedDepts}
+            showCourse
+            showSemester
+            recordCount={filteredStudents.length}
+            recordLabel="student"
+          />
+        )}
       </div>
 
       {/* ── Students Table ──────────────────────────────────────────────────── */}
@@ -340,22 +370,59 @@ export default function StudentsPage({ globalSearch = '' }) {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50 text-left">
-                <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  Enrollment / ID
+                <th
+                  onClick={() => toggleSort('roll')}
+                  className="cursor-pointer select-none px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:text-indigo-700"
+                >
+                  Enrollment / ID <SortIcon colKey="roll" sortKey={sortKey} sortDir={sortDir} />
                 </th>
-                <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  Student Name
+                <th
+                  onClick={() => toggleSort('name')}
+                  className="cursor-pointer select-none px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:text-indigo-700"
+                >
+                  Student Name <SortIcon colKey="name" sortKey={sortKey} sortDir={sortDir} />
                 </th>
-                <th className="hidden px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 md:table-cell">
-                  Department
+                <th
+                  onClick={() => toggleSort('department')}
+                  className="hidden cursor-pointer select-none px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:text-indigo-700 md:table-cell"
+                >
+                  Department <SortIcon colKey="department" sortKey={sortKey} sortDir={sortDir} />
                 </th>
                 <th className="hidden px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 lg:table-cell">
-                  Course & Sem
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('course')}
+                    className="cursor-pointer select-none uppercase hover:text-indigo-700"
+                  >
+                    Course <SortIcon colKey="course" sortKey={sortKey} sortDir={sortDir} />
+                  </button>
+                  <span className="mx-1 text-slate-300">/</span>
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('semester')}
+                    className="cursor-pointer select-none uppercase hover:text-indigo-700"
+                  >
+                    Sem <SortIcon colKey="semester" sortKey={sortKey} sortDir={sortDir} />
+                  </button>
                 </th>
                 <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  Status
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('attendance')}
+                    className="cursor-pointer select-none uppercase hover:text-indigo-700"
+                  >
+                    Att. <SortIcon colKey="attendance" sortKey={sortKey} sortDir={sortDir} />
+                  </button>
+                  <span className="mx-1 text-slate-300">/</span>
+                  <button
+                    type="button"
+                    onClick={() => toggleSort('cgpa')}
+                    className="cursor-pointer select-none uppercase hover:text-indigo-700"
+                  >
+                    CGPA <SortIcon colKey="cgpa" sortKey={sortKey} sortDir={sortDir} />
+                  </button>
                 </th>
-                {canManage && (
+                {!isStudent && (
                   <th className="px-4 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 text-right">
                     Actions
                   </th>
@@ -417,7 +484,7 @@ export default function StudentsPage({ globalSearch = '' }) {
                     </td>
 
                     {/* Actions */}
-                    {canManage && (
+                    {!isStudent && (
                       <td className="px-4 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
                           <button
@@ -428,7 +495,7 @@ export default function StudentsPage({ globalSearch = '' }) {
                           >
                             <ChevronRight className="h-4 w-4" />
                           </button>
-                          {student.id !== 'STU-101' && (
+                          {canManage && student.id !== 'STU-101' && (
                             <button
                               type="button"
                               onClick={(e) => { e.stopPropagation(); deleteStudent(student.id); }}
@@ -469,7 +536,7 @@ export default function StudentsPage({ globalSearch = '' }) {
       )}
 
       {/* ── Add Student Modal ───────────────────────────────────────────────── */}
-      {modalOpen && (
+      {modalOpen && canManage && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
@@ -510,28 +577,59 @@ export default function StudentsPage({ globalSearch = '' }) {
               </div>
 
               <div className="grid gap-3 sm:grid-cols-3">
-                <div className="sm:col-span-2">
+                <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">Department</label>
                   <select
                     value={form.department}
-                    onChange={(e) => setForm({ ...form, department: e.target.value })}
+                    onChange={(e) => {
+                      const nextDept = e.target.value;
+                      const nextCourse = getCoursesForDept(nextDept)[0] || '';
+                      const nextSems = getSemestersForCourse(nextCourse);
+                      setForm({
+                        ...form,
+                        department: nextDept,
+                        course: nextCourse,
+                        semester: nextSems.includes(Number(form.semester)) ? form.semester : nextSems[0] || 1,
+                      });
+                    }}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   >
-                    {CAMPUS_DEPARTMENTS.map((d) => (
+                    {ACADEMIC_DEPARTMENTS.map((d) => (
                       <option key={d} value={d}>{d}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Semester</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="8"
-                    value={form.semester}
-                    onChange={(e) => setForm({ ...form, semester: e.target.value })}
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Course</label>
+                  <select
+                    value={form.course}
+                    onChange={(e) => {
+                      const nextCourse = e.target.value;
+                      const nextSems = getSemestersForCourse(nextCourse);
+                      setForm({
+                        ...form,
+                        course: nextCourse,
+                        semester: nextSems.includes(Number(form.semester)) ? form.semester : nextSems[0] || 1,
+                      });
+                    }}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                  />
+                  >
+                    {getCoursesForDept(form.department).map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Semester</label>
+                  <select
+                    value={String(form.semester)}
+                    onChange={(e) => setForm({ ...form, semester: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  >
+                    {getSemestersForCourse(form.course).map((s) => (
+                      <option key={s} value={String(s)}>Sem {s}</option>
+                    ))}
+                  </select>
                 </div>
               </div>
 

@@ -19,6 +19,15 @@ import {
   useCampus,
 } from '../context/CampusContext';
 import { downloadBase64File, readFileAsBase64 } from '../utils/fileHelpers';
+import {
+  CascadeFilterBar,
+  SortBar,
+  SortIcon,
+  sortRows,
+  useCascadeFilter,
+  useTableSort,
+} from '../components/CascadeFilterBar';
+import { ACADEMIC_DEPARTMENTS, inferSemester } from '../utils/academicStructure';
 
 const STATUS_FILTERS = ['All', 'Pending', 'Submitted', 'Graded'];
 
@@ -28,7 +37,9 @@ export default function AssignmentsPage({ globalSearch = '' }) {
     currentUser,
     activeRole,
     activeStudent,
+    facultyDepartments,
     facultySubjects,
+    visibleStudents,
     addAssignment,
     deleteAssignment,
     submitAssignmentWork,
@@ -37,6 +48,24 @@ export default function AssignmentsPage({ globalSearch = '' }) {
 
   const [statusFilter, setStatusFilter] = useState('All');
   const [createOpen, setCreateOpen] = useState(false);
+
+  const canManage = activeRole === 'faculty' || activeRole === 'admin';
+  const isStudent = activeRole === 'student';
+
+  const allowedDepts = useMemo(() => {
+    if (activeRole === 'faculty' && facultyDepartments.length > 0) {
+      return facultyDepartments;
+    }
+    return ACADEMIC_DEPARTMENTS;
+  }, [activeRole, facultyDepartments]);
+
+  const cascade = useCascadeFilter(activeRole === 'faculty' ? allowedDepts : []);
+  const { sortKey, sortDir, toggleSort } = useTableSort('dueDate', 'asc');
+  const {
+    sortKey: reviewSortKey,
+    sortDir: reviewSortDir,
+    toggleSort: toggleReviewSort,
+  } = useTableSort('studentName', 'asc');
 
   // Student submission modal state
   const [submittingAssignment, setSubmittingAssignment] = useState(null);
@@ -67,8 +96,6 @@ export default function AssignmentsPage({ globalSearch = '' }) {
   const [createAttachment, setCreateAttachment] = useState(null);
   const [createError, setCreateError] = useState('');
 
-  const canManage = activeRole === 'faculty' || activeRole === 'admin';
-  const isStudent = activeRole === 'student';
   const query = globalSearch.trim().toLowerCase();
 
   // Role-isolated assignments list
@@ -135,7 +162,8 @@ export default function AssignmentsPage({ globalSearch = '' }) {
   };
 
   const filtered = useMemo(() => {
-    return roleScopedAssignments.filter((item) => {
+    const matched = roleScopedAssignments.filter((item) => {
+      if (!isStudent && !cascade.filterAcademicItem(item)) return false;
       const effectiveStatus = getEffectiveStatus(item);
       const matchesStatus =
         statusFilter === 'All' || effectiveStatus === statusFilter;
@@ -148,7 +176,19 @@ export default function AssignmentsPage({ globalSearch = '' }) {
         (item.department || '').toLowerCase().includes(query);
       return matchesStatus && matchesSearch;
     });
-  }, [roleScopedAssignments, statusFilter, query, activeStudent?.id, isStudent]);
+    return sortRows(matched, sortKey, sortDir, (item, key) => {
+      if (key === 'semester') return inferSemester(item) ?? 0;
+      if (key === 'status') return getEffectiveStatus(item);
+      if (key === 'score') {
+        if (isStudent) {
+          const sub = getStudentSubmission(item);
+          return sub?.marks != null ? Number(sub.marks) : -1;
+        }
+        return Number(item.maxMarks ?? 0);
+      }
+      return item?.[key];
+    });
+  }, [roleScopedAssignments, cascade, statusFilter, query, activeStudent?.id, isStudent, sortKey, sortDir]);
 
   const reviewingAssignment = useMemo(
     () =>
@@ -156,13 +196,14 @@ export default function AssignmentsPage({ globalSearch = '' }) {
     [data.assignments, reviewingAssignmentId]
   );
 
-  // Build roster for the currently reviewed assignment
+  // Build roster for the currently reviewed assignment (strictly scoped to visibleStudents for faculty)
   const reviewRoster = useMemo(() => {
-    if (!reviewingAssignment) return [];
+    if (!reviewingAssignment || !canManage) return [];
     const submissions = reviewingAssignment.submissions || [];
     const subByStudentId = new Map(submissions.map((s) => [s.studentId, s]));
 
-    const deptStudents = (data.students || []).filter(
+    const baseRoster = activeRole === 'faculty' ? visibleStudents : data.students || [];
+    const deptStudents = baseRoster.filter(
       (st) =>
         !reviewingAssignment.department ||
         departmentsMatch(st.department, reviewingAssignment.department)
@@ -196,10 +237,16 @@ export default function AssignmentsPage({ globalSearch = '' }) {
       }
     });
 
-    return rows;
-  }, [reviewingAssignment, data.students]);
+    return sortRows(rows, reviewSortKey, reviewSortDir, (row, key) => {
+      if (key === 'marks') {
+        return row.submission?.marks != null ? Number(row.submission.marks) : -1;
+      }
+      return row?.[key];
+    });
+  }, [reviewingAssignment, canManage, activeRole, visibleStudents, data.students, reviewSortKey, reviewSortDir]);
 
   const openCreateModal = () => {
+    if (!canManage) return;
     const first = facultySubjects[0];
     setForm({
       title: '',
@@ -388,60 +435,87 @@ export default function AssignmentsPage({ globalSearch = '' }) {
   return (
     <div className="space-y-6">
       {/* Header & Filters */}
-      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:flex-row sm:items-center">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">Assignments</h2>
-          <p className="text-xs text-slate-500">
-            {isStudent
-              ? `${activeStudent?.department || 'Department'} coursework • Showing ${filtered.length} of ${roleScopedAssignments.length} tasks`
-              : activeRole === 'faculty'
-              ? `Assigned subject coursework • Click any assignment to review student submissions & grade`
-              : `Showing ${filtered.length} of ${roleScopedAssignments.length} coursework tasks`}
-          </p>
-        </div>
+      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Assignments</h2>
+            <p className="text-xs text-slate-500">
+              {isStudent
+                ? `${activeStudent?.department || 'Department'} coursework • Showing ${filtered.length} of ${roleScopedAssignments.length} tasks`
+                : activeRole === 'faculty'
+                ? `Assigned subject coursework • Click any assignment to review student submissions & grade`
+                : `Showing ${filtered.length} of ${roleScopedAssignments.length} coursework tasks`}
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {STATUS_FILTERS.map((status) => {
-            const count =
-              status === 'All'
-                ? roleScopedAssignments.length
-                : roleScopedAssignments.filter((a) => getEffectiveStatus(a) === status)
-                    .length;
-            const active = statusFilter === status;
-            return (
-              <button
-                key={status}
-                type="button"
-                onClick={() => setStatusFilter(status)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                  active
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
-                }`}
-              >
-                <span>{status}</span>
-                <span
-                  className={`rounded-md px-1.5 py-0.5 text-[10px] ${
-                    active ? 'bg-white/20 text-white' : 'bg-white text-slate-600'
+          <div className="flex flex-wrap items-center gap-2">
+            {STATUS_FILTERS.map((status) => {
+              const count =
+                status === 'All'
+                  ? roleScopedAssignments.length
+                  : roleScopedAssignments.filter((a) => getEffectiveStatus(a) === status)
+                      .length;
+              const active = statusFilter === status;
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => setStatusFilter(status)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
                   }`}
                 >
-                  {count}
-                </span>
-              </button>
-            );
-          })}
+                  <span>{status}</span>
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 text-[10px] ${
+                      active ? 'bg-white/20 text-white' : 'bg-white text-slate-600'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
 
-          {canManage && (
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="ml-1 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
-            >
-              <Plus className="h-4 w-4" />
-              Create Assignment
-            </button>
-          )}
+            {canManage && (
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="ml-1 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                <Plus className="h-4 w-4" />
+                Create Assignment
+              </button>
+            )}
+          </div>
         </div>
+
+        {!isStudent && (
+          <CascadeFilterBar
+            filterState={cascade}
+            depts={allowedDepts}
+            showCourse
+            showSemester
+            recordCount={filtered.length}
+            recordLabel="assignment"
+          />
+        )}
+
+        <SortBar
+          options={[
+            { key: 'dueDate', label: 'Due Date' },
+            { key: 'title', label: 'Title' },
+            { key: 'department', label: 'Department' },
+            { key: 'semester', label: 'Semester' },
+            { key: 'status', label: 'Status' },
+            { key: 'score', label: isStudent ? 'Score' : 'Max Marks' },
+          ]}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onToggle={toggleSort}
+        />
       </div>
 
       {/* Assignments Grid */}
@@ -890,10 +964,25 @@ export default function AssignmentsPage({ globalSearch = '' }) {
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
                   <tr>
-                    <th className="px-3 py-3">Student</th>
-                    <th className="px-3 py-3">Status</th>
+                    <th
+                      onClick={() => toggleReviewSort('studentName')}
+                      className="cursor-pointer select-none px-3 py-3 hover:text-indigo-700"
+                    >
+                      Student <SortIcon colKey="studentName" sortKey={reviewSortKey} sortDir={reviewSortDir} />
+                    </th>
+                    <th
+                      onClick={() => toggleReviewSort('status')}
+                      className="cursor-pointer select-none px-3 py-3 hover:text-indigo-700"
+                    >
+                      Status <SortIcon colKey="status" sortKey={reviewSortKey} sortDir={reviewSortDir} />
+                    </th>
                     <th className="px-3 py-3">Submission &amp; File</th>
-                    <th className="px-3 py-3">Marks (/ {reviewingAssignment.maxMarks})</th>
+                    <th
+                      onClick={() => toggleReviewSort('marks')}
+                      className="cursor-pointer select-none px-3 py-3 hover:text-indigo-700"
+                    >
+                      Marks (/ {reviewingAssignment.maxMarks}) <SortIcon colKey="marks" sortKey={reviewSortKey} sortDir={reviewSortDir} />
+                    </th>
                     <th className="px-3 py-3">Feedback</th>
                     <th className="px-3 py-3 text-right">Action</th>
                   </tr>

@@ -3,12 +3,14 @@ import {
   CheckCircle2,
   CreditCard,
   IndianRupee,
+  Lock,
   Plus,
   Receipt,
   Wallet,
   X,
 } from 'lucide-react';
 import { useCampus } from '../context/CampusContext';
+import { SortIcon, sortRows, useTableSort } from '../components/CascadeFilterBar';
 
 export default function FeesPage() {
   const {
@@ -34,17 +36,27 @@ export default function FeesPage() {
 
   const isAdmin = activeRole === 'admin';
   const isStudent = activeRole === 'student';
+  const { sortKey, sortDir, toggleSort } = useTableSort('dueDate', 'asc');
 
   const scopedFees = useMemo(() => {
+    let base = [];
     if (isStudent) {
-      return (data.fees || []).filter((f) => f.studentId === activeStudent?.id);
+      base = (data.fees || []).filter((f) => f.studentId === activeStudent?.id);
+    } else if (isAdmin) {
+      base =
+        selectedAdminStudentId === 'All'
+          ? data.fees || []
+          : (data.fees || []).filter((f) => f.studentId === selectedAdminStudentId);
     }
-    if (isAdmin) {
-      if (selectedAdminStudentId === 'All') return data.fees || [];
-      return (data.fees || []).filter((f) => f.studentId === selectedAdminStudentId);
-    }
-    return [];
-  }, [data.fees, isStudent, isAdmin, activeStudent?.id, selectedAdminStudentId]);
+    return sortRows(base, sortKey, sortDir, (fee, key) => {
+      if (key === 'studentName') {
+        const owner = (data.students || []).find((s) => s.id === fee.studentId);
+        return owner?.name || fee.studentId || '';
+      }
+      if (key === 'amount') return Number(fee.amount ?? 0);
+      return fee?.[key];
+    });
+  }, [data.fees, data.students, isStudent, isAdmin, activeStudent?.id, selectedAdminStudentId, sortKey, sortDir]);
 
   const totalFee = scopedFees.reduce((sum, f) => sum + Number(f.amount || 0), 0);
   const totalPaid = scopedFees
@@ -105,51 +117,16 @@ export default function FeesPage() {
 
   if (activeRole === 'faculty') {
     return (
-      <div className="space-y-6">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-          <h2 className="text-lg font-bold text-slate-900">
-            Department Student Fee Clearance Status
-          </h2>
-          <p className="text-xs text-slate-500">
-            Read-only overview for your department students • Detailed fee collection is managed by Campus Admin
-          </p>
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-2xs">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+          <Lock className="h-5 w-5" />
         </div>
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
-              <tr>
-                <th className="px-5 py-3">Student</th>
-                <th className="px-5 py-3">Roll No.</th>
-                <th className="px-5 py-3">Course / Sem</th>
-                <th className="px-5 py-3">Fee Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {visibleStudents.map((st) => (
-                <tr key={st.id}>
-                  <td className="px-5 py-3 font-semibold text-slate-900">{st.name}</td>
-                  <td className="px-5 py-3 font-mono text-slate-600">{st.roll}</td>
-                  <td className="px-5 py-3 text-slate-600">
-                    {st.courseSemester || `Sem ${st.semester}`}
-                  </td>
-                  <td className="px-5 py-3">
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                        st.feeStatus === 'Paid'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : st.feeStatus === 'Partial'
-                          ? 'bg-indigo-50 text-indigo-700'
-                          : 'bg-amber-50 text-amber-700'
-                      }`}
-                    >
-                      {st.feeStatus || 'Pending'}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <h2 className="mt-4 font-heading text-base font-bold text-slate-900">
+          Fee Administration Restricted
+        </h2>
+        <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
+          Student fee ledgers and financial records are restricted to Administrators and individual students.
+        </p>
       </div>
     );
   }
@@ -273,13 +250,45 @@ export default function FeesPage() {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
               <tr>
-                {isAdmin && <th className="px-5 py-3">Student</th>}
-                <th className="px-5 py-3">Fee Head</th>
-                <th className="px-5 py-3">Category</th>
-                <th className="px-5 py-3">Due Date</th>
+                {isAdmin && (
+                  <th
+                    onClick={() => toggleSort('studentName')}
+                    className="cursor-pointer select-none px-5 py-3 hover:text-indigo-700"
+                  >
+                    Student <SortIcon colKey="studentName" sortKey={sortKey} sortDir={sortDir} />
+                  </th>
+                )}
+                <th
+                  onClick={() => toggleSort('title')}
+                  className="cursor-pointer select-none px-5 py-3 hover:text-indigo-700"
+                >
+                  Fee Head <SortIcon colKey="title" sortKey={sortKey} sortDir={sortDir} />
+                </th>
+                <th
+                  onClick={() => toggleSort('category')}
+                  className="cursor-pointer select-none px-5 py-3 hover:text-indigo-700"
+                >
+                  Category <SortIcon colKey="category" sortKey={sortKey} sortDir={sortDir} />
+                </th>
+                <th
+                  onClick={() => toggleSort('dueDate')}
+                  className="cursor-pointer select-none px-5 py-3 hover:text-indigo-700"
+                >
+                  Due Date <SortIcon colKey="dueDate" sortKey={sortKey} sortDir={sortDir} />
+                </th>
                 <th className="px-5 py-3">Receipt</th>
-                <th className="px-5 py-3">Amount</th>
-                <th className="px-5 py-3">Status</th>
+                <th
+                  onClick={() => toggleSort('amount')}
+                  className="cursor-pointer select-none px-5 py-3 hover:text-indigo-700"
+                >
+                  Amount <SortIcon colKey="amount" sortKey={sortKey} sortDir={sortDir} />
+                </th>
+                <th
+                  onClick={() => toggleSort('status')}
+                  className="cursor-pointer select-none px-5 py-3 hover:text-indigo-700"
+                >
+                  Status <SortIcon colKey="status" sortKey={sortKey} sortDir={sortDir} />
+                </th>
                 <th className="px-5 py-3 text-right">Action</th>
               </tr>
             </thead>

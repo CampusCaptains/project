@@ -15,6 +15,7 @@ function getDeptPrefix(dept) {
   if (d.includes('information')) return 'IT';
   if (d.includes('electron')) return 'EC';
   if (d.includes('mechan')) return 'ME';
+  if (d.includes('civil')) return 'CE';
   return 'CS';
 }
 

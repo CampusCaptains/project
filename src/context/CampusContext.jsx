@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { INITIAL_DATA } from '../data/mockData';
 import { campusApi } from '../utils/api';
+import { ACADEMIC_DEPARTMENTS, inferDepartment } from '../utils/academicStructure';
 
 const STORAGE_KEY = 'smart_campus_v1';
 const USER_STORAGE_KEY = 'smart_campus_current_user_v1';
@@ -12,12 +13,7 @@ const DEFAULT_STUDENT_ATTENDANCE = [
   { code: 'CS504', subject: 'Computer Networks', attended: 27, total: 35, percentage: 77, weakUnit: null, faculty: 'Prof. Vikramaditya Nair' },
 ];
 
-export const CAMPUS_DEPARTMENTS = [
-  'Computer Science',
-  'Information Technology',
-  'Electronics & Comm.',
-  'Mechanical Engineering',
-];
+export const CAMPUS_DEPARTMENTS = ACADEMIC_DEPARTMENTS;
 
 const DEPARTMENT_SUBJECT_DEFAULTS = {
   'Computer Science': [
@@ -40,6 +36,11 @@ const DEPARTMENT_SUBJECT_DEFAULTS = {
     { code: 'ME502', subject: 'CAD/CAM & Robotics', faculty: 'Mechanical Faculty' },
     { code: 'ME503', subject: 'Fluid Mechanics', faculty: 'Mechanical Faculty' },
   ],
+  'Civil Engineering': [
+    { code: 'CE501', subject: 'Structural Analysis & Design', faculty: 'Civil Faculty' },
+    { code: 'CE502', subject: 'Geotechnical Engineering', faculty: 'Civil Faculty' },
+    { code: 'CE503', subject: 'Transportation & Surveying', faculty: 'Civil Faculty' },
+  ],
 };
 
 function parseSemesterNumber(courseSemester, fallback = 5) {
@@ -56,16 +57,14 @@ function getDeptPrefix(department) {
   if (d.includes('information')) return 'IT';
   if (d.includes('electron')) return 'EC';
   if (d.includes('mechan')) return 'ME';
+  if (d.includes('civil')) return 'CE';
   return 'CS';
 }
 
 export function normalizeDept(value) {
-  const v = String(value || '').trim().toLowerCase();
-  if (v === 'electronics' || v.includes('electron')) return 'electronics & comm.';
-  if (v === 'mechanical' || v.includes('mechan')) return 'mechanical engineering';
-  if (v === 'it' || v.includes('information')) return 'information technology';
-  if (v === 'cs' || v === 'cse' || v.includes('computer')) return 'computer science';
-  return v;
+  const inferred = inferDepartment(value);
+  if (inferred) return inferred.toLowerCase();
+  return String(value || '').trim().toLowerCase();
 }
 
 export function departmentsMatch(a, b) {
@@ -294,7 +293,7 @@ export function CampusProvider({ children }) {
       return activeStudent ? [activeStudent] : [];
     }
     if (activeRole === 'faculty') {
-      if (facultyDepartments.length === 0) return data.students;
+      if (facultyDepartments.length === 0) return [];
       return (data.students || []).filter((st) =>
         facultyDepartments.some((d) => departmentsMatch(st.department, d))
       );

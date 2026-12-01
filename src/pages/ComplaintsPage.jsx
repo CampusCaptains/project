@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { LifeBuoy, MessageSquarePlus, Plus, X } from 'lucide-react';
 import { useCampus } from '../context/CampusContext';
 
@@ -6,8 +6,15 @@ const CATEGORIES = ['Hostel', 'IT/Wi-Fi', 'Transport', 'Academics'];
 const STATUSES = ['Open', 'In Progress', 'Resolved'];
 
 export default function ComplaintsPage() {
-  const { data, activeRole, activeStudent, addComplaint, updateComplaint } =
-    useCampus();
+  const {
+    data,
+    currentUser,
+    activeRole,
+    activeStudent,
+    visibleStudents,
+    addComplaint,
+    updateComplaint,
+  } = useCampus();
 
   const [newTicketOpen, setNewTicketOpen] = useState(false);
   const [replyTarget, setReplyTarget] = useState(null);
@@ -23,12 +30,37 @@ export default function ComplaintsPage() {
 
   const isStaff = activeRole === 'admin' || activeRole === 'faculty';
 
+  // Scope visible tickets by role so students never view other students' helpdesk records
+  const visibleComplaints = useMemo(() => {
+    const all = data.complaints || [];
+    if (activeRole === 'admin') return all;
+    if (activeRole === 'faculty') {
+      const deptRolls = new Set(visibleStudents.map((s) => s.roll?.toLowerCase()).filter(Boolean));
+      const deptNames = new Set(visibleStudents.map((s) => s.name?.toLowerCase()).filter(Boolean));
+      return all.filter(
+        (t) =>
+          deptRolls.has(String(t.roll || '').toLowerCase()) ||
+          deptNames.has(String(t.studentName || '').toLowerCase()) ||
+          t.submittedById === currentUser?.id
+      );
+    }
+    const myRoll = String(activeStudent?.roll || '').toLowerCase();
+    const myName = String(activeStudent?.name || currentUser?.name || '').toLowerCase();
+    return all.filter(
+      (t) =>
+        (myRoll && String(t.roll || '').toLowerCase() === myRoll) ||
+        (myName && String(t.studentName || '').toLowerCase() === myName) ||
+        (currentUser?.id && t.submittedById === currentUser.id)
+    );
+  }, [data.complaints, activeRole, visibleStudents, activeStudent, currentUser]);
+
   const handleSubmitTicket = (e) => {
     e.preventDefault();
     if (!form.subject.trim()) return;
     addComplaint({
-      studentName: activeStudent?.name || 'Aarav Sharma',
-      roll: activeStudent?.roll || 'CS202401',
+      studentName: activeStudent?.name || currentUser?.name || 'Student',
+      roll: activeStudent?.roll || currentUser?.id || '',
+      submittedById: currentUser?.id || '',
       category: form.category,
       subject: form.subject,
       description: form.description,
@@ -93,7 +125,7 @@ export default function ComplaintsPage() {
 
       {/* Tickets Grid */}
       <div className="grid gap-4 md:grid-cols-2">
-        {data.complaints.map((ticket) => (
+        {visibleComplaints.map((ticket) => (
           <div
             key={ticket.id}
             className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs"
@@ -165,6 +197,12 @@ export default function ComplaintsPage() {
           </div>
         ))}
       </div>
+
+      {visibleComplaints.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+          No helpdesk tickets found for your scope.
+        </div>
+      )}
 
       {/* New Ticket Modal */}
       {newTicketOpen && (

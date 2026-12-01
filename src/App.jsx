@@ -5,6 +5,7 @@ import Navbar from './components/Navbar';
 import AICopilot from './components/AICopilot';
 import PublicNavbar from './components/PublicNavbar';
 import PublicFooter from './components/PublicFooter';
+import { canAccessPage } from './utils/academicStructure';
 
 import Dashboard from './pages/Dashboard';
 import StudentsPage from './pages/StudentsPage';
@@ -83,7 +84,7 @@ function PublicShell() {
 
 // ─── Authenticated portal shell ──────────────────────────────────────────────
 function PortalShell({ onGoPublic }) {
-  const { currentUser } = useCampus();
+  const { currentUser, activeRole } = useCampus();
   const [activePage, setActivePage] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
@@ -96,10 +97,21 @@ function PortalShell({ onGoPublic }) {
     setCopilotOpen(false);
   }, [currentUser?.id]);
 
+  // Enforce page-level role guardrail if activeRole changes or page is restricted
+  useEffect(() => {
+    if (!canAccessPage(activeRole, activePage)) {
+      setActivePage('dashboard');
+    }
+  }, [activeRole, activePage]);
+
   const handleNavigate = (page) => {
     // Allow navigating back to public pages from inside the portal
     if (['home', 'about', 'contact', 'terms'].includes(page)) {
       onGoPublic(page);
+      return;
+    }
+    if (!canAccessPage(activeRole, page)) {
+      setActivePage('dashboard');
       return;
     }
     setActivePage(page);
@@ -111,7 +123,8 @@ function PortalShell({ onGoPublic }) {
   };
 
   const renderPage = () => {
-    switch (activePage) {
+    const safePage = canAccessPage(activeRole, activePage) ? activePage : 'dashboard';
+    switch (safePage) {
       case 'dashboard':
         return (
           <Dashboard

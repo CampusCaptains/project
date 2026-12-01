@@ -125,6 +125,7 @@ const timetableSlotSchema = new mongoose.Schema(
     facultyId: { type: String, default: '' },
     department: { type: String, default: 'Computer Science' },
     targetCourse: { type: String, default: '' },
+    semester: { type: Number },
     type: { type: String, default: 'Lecture' },
   },
   { versionKey: false, toJSON: { transform: cleanJsonTransform } }
@@ -157,6 +158,8 @@ const assignmentSchema = new mongoose.Schema(
     code: { type: String, default: '' },
     subjectCode: { type: String, default: '' },
     department: { type: String, default: 'Computer Science' },
+    targetCourse: { type: String, default: '' },
+    semester: { type: Number },
     dueDate: { type: String, default: '' },
     status: { type: String, enum: ['Pending', 'Submitted', 'Graded'], default: 'Pending' },
     marks: { type: Number, default: null },
@@ -180,6 +183,8 @@ const studyMaterialSchema = new mongoose.Schema(
     subject: { type: String, required: true },
     code: { type: String, default: '' },
     department: { type: String, default: 'Computer Science' },
+    targetCourse: { type: String, default: '' },
+    semester: { type: Number },
     category: { type: String, default: 'Unit Notes' },
     unit: { type: String, required: true },
     uploadedBy: { type: String, default: '' },
@@ -243,6 +248,7 @@ const complaintSchema = new mongoose.Schema(
     id: { type: String, required: true, unique: true, index: true },
     studentName: { type: String, required: true },
     roll: { type: String, default: '' },
+    submittedById: { type: String, default: '' },
     category: { type: String, default: 'IT/Wi-Fi' },
     subject: { type: String, required: true },
     description: { type: String, default: '' },
@@ -316,6 +322,11 @@ const DEPARTMENT_SUBJECT_DEFAULTS = {
     { code: 'ME502', subject: 'CAD/CAM & Robotics', faculty: 'Mechanical Faculty' },
     { code: 'ME503', subject: 'Fluid Mechanics', faculty: 'Mechanical Faculty' },
   ],
+  'Civil Engineering': [
+    { code: 'CE501', subject: 'Structural Analysis & Design', faculty: 'Civil Faculty' },
+    { code: 'CE502', subject: 'Geotechnical Engineering', faculty: 'Civil Faculty' },
+    { code: 'CE503', subject: 'Transportation & Surveying', faculty: 'Civil Faculty' },
+  ],
 };
 
 function parseSemesterNumber(courseSemester, fallback = 5) {
@@ -332,6 +343,7 @@ function getDeptCodePrefix(department) {
   if (d.includes('information')) return 'IT';
   if (d.includes('electron')) return 'EC';
   if (d.includes('mechan')) return 'ME';
+  if (d.includes('civil')) return 'CE';
   return 'CS';
 }
 
@@ -1187,6 +1199,547 @@ function requireDb(_req, res, next) {
   return next();
 }
 
+// ---------------- ACADEMIC QUERY, SORT & ROLE-SCOPING HELPERS ----------------
+
+const PRIMARY_COURSE_BY_DEPT = {
+  'Computer Science': 'B.Tech Computer Science',
+  'Information Technology': 'B.Tech Information Technology',
+  'Electronics & Comm.': 'B.Tech Electronics & Comm.',
+  'Mechanical Engineering': 'B.Tech Mechanical Engineering',
+  'Civil Engineering': 'B.Tech Civil Engineering',
+};
+
+function inferDepartment(value = '') {
+  const v = String(value || '').trim().toLowerCase();
+  if (!v) return null;
+  if (v === 'admin' || v.includes('administration')) return 'Administration';
+  if (v === 'it' || v.includes('information')) return 'Information Technology';
+  if (v === 'ec' || v === 'ece' || v.includes('electron') || v.includes('electrical')) {
+    return 'Electronics & Comm.';
+  }
+  if (v === 'me' || v.includes('mechan') || v.includes('mechatron') || v.includes('robotics')) {
+    return 'Mechanical Engineering';
+  }
+  if (v === 'ce' || v.includes('civil') || v.includes('struct')) {
+    return 'Civil Engineering';
+  }
+  if (v === 'cs' || v === 'cse' || v.includes('computer') || v.includes('bca') || v.includes('ai')) {
+    return 'Computer Science';
+  }
+  return null;
+}
+
+function departmentsMatch(a, b) {
+  if (!a || !b) return false;
+  const na = inferDepartment(a) || String(a).trim().toLowerCase();
+  const nb = inferDepartment(b) || String(b).trim().toLowerCase();
+  return na === nb;
+}
+
+function inferCourse(courseStr = '', deptStr = '', rollStr = '') {
+  const s = String(courseStr || '').toLowerCase();
+  if (s) {
+    if (s.includes('m.tech ai') || s.includes('machine learning')) return 'M.Tech AI & Machine Learning';
+    if (s.includes('m.tech') && s.includes('embed')) return 'M.Tech Embedded Systems';
+    if (s.includes('m.tech') && (s.includes('cad') || s.includes('robotics'))) return 'M.Tech CAD/CAM & Robotics';
+    if (s.includes('m.tech') && s.includes('struct')) return 'M.Tech Structural Engineering';
+    if (s.includes('m.tech')) return 'M.Tech AI & Machine Learning';
+    if (s.includes('mca')) return 'MCA';
+    if (s.includes('bca')) return 'BCA';
+    if (s.includes('b.sc') || s.includes('data science')) return 'B.Sc Data Science';
+    if (s.includes('diploma')) return 'Diploma Civil Engineering';
+    if (s.includes('mechatron')) return 'B.Tech Mechatronics';
+    if (s.includes('electrical')) return 'B.Tech Electrical Engineering';
+    if (s.includes('civil')) return 'B.Tech Civil Engineering';
+    if (s.includes('b.tech it') || s.includes('information')) return 'B.Tech Information Technology';
+    if (s.includes('b.tech ec') || s.includes('electron')) return 'B.Tech Electronics & Comm.';
+    if (s.includes('b.tech me') || s.includes('mechan')) return 'B.Tech Mechanical Engineering';
+    if (s.includes('b.tech cs') || s.includes('computer')) return 'B.Tech Computer Science';
+  }
+
+  const roll = String(rollStr || '').toUpperCase();
+  const inferredDept =
+    inferDepartment(deptStr) ||
+    (roll.startsWith('IT')
+      ? 'Information Technology'
+      : roll.startsWith('EC')
+      ? 'Electronics & Comm.'
+      : roll.startsWith('ME')
+      ? 'Mechanical Engineering'
+      : roll.startsWith('CE')
+      ? 'Civil Engineering'
+      : roll.startsWith('CS')
+      ? 'Computer Science'
+      : null);
+
+  return inferredDept ? PRIMARY_COURSE_BY_DEPT[inferredDept] || null : null;
+}
+
+function inferSemester(record) {
+  if (!record) return null;
+  if (record.semester != null && record.semester !== '') {
+    const n = Number(record.semester);
+    if (!Number.isNaN(n) && n >= 1 && n <= 8) return n;
+  }
+  const text = String(record.courseSemester || record.targetCourse || record.course || '');
+  const semMatch = text.match(/sem(?:ester)?\s*[-:]?\s*(\d+)/i);
+  if (semMatch && semMatch[1]) {
+    const n = Number(semMatch[1]);
+    if (n >= 1 && n <= 8) return n;
+  }
+  const code = String(record.subjectCode || record.code || '');
+  const codeMatch = code.match(/^[A-Z]{2,4}(\d)\d{2}/i);
+  if (codeMatch && codeMatch[1]) {
+    const n = Number(codeMatch[1]);
+    if (n >= 1 && n <= 8) return n;
+  }
+  return null;
+}
+
+function parseSlotStartMinutes(timeStr = '') {
+  const m = String(timeStr).match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+  if (!m) return 0;
+  let hours = Number(m[1]);
+  const mins = Number(m[2]);
+  const meridiem = (m[3] || '').toUpperCase();
+  if (meridiem === 'PM' && hours < 12) hours += 12;
+  if (meridiem === 'AM' && hours === 12) hours = 0;
+  return hours * 60 + mins;
+}
+
+function computeAvgAttendance(student) {
+  const tracked = (student?.attendance || []).filter((a) => (a.total || 0) > 0);
+  if (tracked.length > 0) {
+    return Math.round(tracked.reduce((sum, a) => sum + (a.percentage || 0), 0) / tracked.length);
+  }
+  return student?.attendance?.length ? 100 : 0;
+}
+
+function sortPlainItems(items, sortBy, sortDir = 'asc') {
+  if (!sortBy || !Array.isArray(items)) return items || [];
+  const dir = String(sortDir || 'asc').toLowerCase() === 'desc' ? 'desc' : 'asc';
+
+  const extractValue = (item) => {
+    if (sortBy === 'course') {
+      return (
+        inferCourse(
+          item.course || item.courseSemester || item.targetCourse || '',
+          item.department || '',
+          item.roll || item.subjectCode || item.code || ''
+        ) || ''
+      );
+    }
+    if (sortBy === 'semester') return inferSemester(item);
+    if (sortBy === 'subjectsCount') {
+      return (item.assignedSubjects?.length || item.subjects?.length || 0);
+    }
+    if (sortBy === 'submissionsCount') {
+      return (item.submissions?.length || 0);
+    }
+    if (sortBy === 'avgAttendance' || sortBy === 'attendance') {
+      return computeAvgAttendance(item);
+    }
+    if (sortBy === 'time') return parseSlotStartMinutes(item.time);
+    return item?.[sortBy];
+  };
+
+  return [...items].sort((a, b) => {
+    const va = extractValue(a);
+    const vb = extractValue(b);
+
+    const aEmpty = va === null || va === undefined || va === '';
+    const bEmpty = vb === null || vb === undefined || vb === '';
+    if (aEmpty && bEmpty) return 0;
+    if (aEmpty) return 1;
+    if (bEmpty) return -1;
+
+    if (typeof va === 'number' && typeof vb === 'number') {
+      return dir === 'asc' ? va - vb : vb - va;
+    }
+    const cmp = String(va).toLowerCase().localeCompare(String(vb).toLowerCase(), undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    });
+    return dir === 'asc' ? cmp : -cmp;
+  });
+}
+
+async function resolveRoleScope(req) {
+  const role = String(req.query?.role || req.headers['x-campus-role'] || '')
+    .trim()
+    .toLowerCase();
+
+  if (!role || !['admin', 'faculty', 'student'].includes(role)) {
+    return { role: '' };
+  }
+
+  const userId = String(req.query?.userId || req.headers['x-campus-user-id'] || '').trim();
+  const studentIdParam = String(req.query?.studentId || '').trim();
+  const facultyIdParam = String(req.query?.facultyId || '').trim();
+  const userDeptHeader = String(
+    req.query?.userDepartment || req.headers['x-campus-department'] || ''
+  ).trim();
+
+  if (role === 'admin') {
+    return { role: 'admin', userId };
+  }
+
+  if (role === 'student') {
+    const lookupId = studentIdParam || userId;
+    let studentDoc = null;
+    let userDoc = null;
+    if (lookupId) {
+      [studentDoc, userDoc] = await Promise.all([
+        Student.findOne({ id: lookupId }),
+        User.findOne({ id: lookupId }),
+      ]);
+      if (!studentDoc && userDoc?.linkedStudentId) {
+        studentDoc = await Student.findOne({ id: userDoc.linkedStudentId });
+      }
+      if (!studentDoc && userDoc?.email) {
+        studentDoc = await Student.findOne({ email: userDoc.email.toLowerCase() });
+      }
+    }
+    const resolvedDept = studentDoc?.department || userDoc?.department || userDeptHeader || '';
+    const enrolledCodes = new Set(
+      (studentDoc?.attendance || []).map((a) => String(a.code || '').toUpperCase()).filter(Boolean)
+    );
+    return {
+      role: 'student',
+      userId,
+      studentId: studentDoc?.id || studentIdParam || userDoc?.linkedStudentId || '',
+      studentRoll: studentDoc?.roll || '',
+      studentName: studentDoc?.name || userDoc?.name || '',
+      department: resolvedDept,
+      enrolledCodes,
+    };
+  }
+
+  // Faculty role
+  const lookupId = facultyIdParam || userId;
+  let facultyDoc = null;
+  let userDoc = null;
+  if (lookupId) {
+    [facultyDoc, userDoc] = await Promise.all([
+      Faculty.findOne({ id: lookupId }),
+      User.findOne({ id: lookupId }),
+    ]);
+    if (!facultyDoc && userDoc?.linkedFacultyId) {
+      facultyDoc = await Faculty.findOne({ id: userDoc.linkedFacultyId });
+    }
+    if (!facultyDoc && userDoc?.email) {
+      facultyDoc = await Faculty.findOne({ email: userDoc.email.toLowerCase() });
+    }
+  }
+
+  const depts = new Set();
+  if (facultyDoc?.department) depts.add(facultyDoc.department);
+  else if (userDoc?.department) depts.add(userDoc.department);
+  else if (userDeptHeader) depts.add(userDeptHeader);
+  (facultyDoc?.assignedSubjects || []).forEach((s) => {
+    if (s.targetDepartment) depts.add(s.targetDepartment);
+  });
+
+  const subjectCodes = new Set(
+    (facultyDoc?.assignedSubjects || [])
+      .map((s) => String(s.subjectCode || '').toUpperCase())
+      .filter(Boolean)
+  );
+  const subjectNames = new Set([
+    ...(facultyDoc?.subjects || []).map((s) => String(s || '').toLowerCase()),
+    ...(facultyDoc?.assignedSubjects || []).map((s) => String(s.subjectName || '').toLowerCase()),
+  ].filter(Boolean));
+
+  const departmentList = Array.from(depts);
+  let deptStudentRolls = new Set();
+  let deptStudentNames = new Set();
+  if (departmentList.length > 0) {
+    const allStudents = await Student.find();
+    allStudents.forEach((st) => {
+      if (departmentList.some((d) => departmentsMatch(st.department, d))) {
+        if (st.roll) deptStudentRolls.add(String(st.roll).toLowerCase());
+        if (st.name) deptStudentNames.add(String(st.name).toLowerCase());
+      }
+    });
+  }
+
+  return {
+    role: 'faculty',
+    userId,
+    facultyId: facultyDoc?.id || facultyIdParam || userDoc?.linkedFacultyId || '',
+    facultyName: facultyDoc?.name || userDoc?.name || '',
+    departments: departmentList,
+    subjectCodes,
+    subjectNames,
+    deptStudentRolls,
+    deptStudentNames,
+  };
+}
+
+function applyRoleScoping(resourceKey, plainItems, scope) {
+  if (!scope || !scope.role || scope.role === 'admin') {
+    return plainItems;
+  }
+
+  if (scope.role === 'student') {
+    switch (resourceKey) {
+      case 'students':
+        return scope.studentId
+          ? plainItems.filter((s) => s.id === scope.studentId)
+          : [];
+      case 'faculty':
+        return [];
+      case 'fees':
+        return scope.studentId
+          ? plainItems.filter((f) => f.studentId === scope.studentId)
+          : [];
+      case 'complaints': {
+        const roll = String(scope.studentRoll || '').toLowerCase();
+        const name = String(scope.studentName || '').toLowerCase();
+        if (!roll && !name && !scope.userId) return [];
+        return plainItems.filter(
+          (c) =>
+            (roll && String(c.roll || '').toLowerCase() === roll) ||
+            (name && String(c.studentName || '').toLowerCase() === name) ||
+            (scope.userId && c.submittedById === scope.userId)
+        );
+      }
+      case 'timetable':
+        return scope.department
+          ? plainItems.filter((s) => !s.department || departmentsMatch(s.department, scope.department))
+          : [];
+      case 'assignments':
+        return plainItems.filter((a) => {
+          const code = String(a.subjectCode || a.code || '').toUpperCase();
+          return (
+            (scope.department && departmentsMatch(a.department, scope.department)) ||
+            (code && scope.enrolledCodes.has(code))
+          );
+        });
+      case 'study-materials':
+        return scope.department
+          ? plainItems.filter((m) => !m.department || departmentsMatch(m.department, scope.department))
+          : [];
+      default:
+        return plainItems;
+    }
+  }
+
+  if (scope.role === 'faculty') {
+    switch (resourceKey) {
+      case 'students':
+        if (!scope.departments.length) return [];
+        return plainItems.filter((st) =>
+          scope.departments.some((d) => departmentsMatch(st.department, d))
+        );
+      case 'faculty':
+      case 'fees':
+      case 'buses':
+        return [];
+      case 'complaints':
+        return plainItems.filter(
+          (t) =>
+            scope.deptStudentRolls.has(String(t.roll || '').toLowerCase()) ||
+            scope.deptStudentNames.has(String(t.studentName || '').toLowerCase()) ||
+            (scope.userId && t.submittedById === scope.userId)
+        );
+      case 'timetable':
+        return plainItems.filter(
+          (slot) =>
+            (scope.facultyId && slot.facultyId === scope.facultyId) ||
+            (scope.facultyName && slot.faculty === scope.facultyName) ||
+            scope.departments.some((d) => departmentsMatch(slot.department, d))
+        );
+      case 'assignments':
+        return plainItems.filter((item) => {
+          const code = String(item.subjectCode || item.code || '').toUpperCase();
+          const subj = String(item.subject || '').toLowerCase();
+          return (
+            scope.subjectCodes.has(code) ||
+            scope.subjectNames.has(subj) ||
+            (scope.userId && item.createdById === scope.userId) ||
+            (scope.facultyName &&
+              (item.createdBy === scope.facultyName || item.faculty === scope.facultyName))
+          );
+        });
+      case 'study-materials':
+        return plainItems.filter((m) => {
+          const code = String(m.code || '').toUpperCase();
+          const subj = String(m.subject || '').toLowerCase();
+          return (
+            scope.subjectCodes.has(code) ||
+            scope.subjectNames.has(subj) ||
+            scope.departments.some((d) => departmentsMatch(m.department, d)) ||
+            (scope.userId && m.uploadedById === scope.userId) ||
+            (scope.facultyName && m.uploadedBy === scope.facultyName)
+          );
+        });
+      default:
+        return plainItems;
+    }
+  }
+
+  return plainItems;
+}
+
+function getSearchableText(resourceKey, item) {
+  switch (resourceKey) {
+    case 'students':
+      return [item.id, item.name, item.roll, item.email, item.department, item.courseSemester]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+    case 'faculty':
+      return [item.id, item.name, item.department, item.designation, ...(item.subjects || [])]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+    case 'timetable':
+      return [item.code, item.subject, item.faculty, item.room, item.department, item.day, item.targetCourse]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+    case 'assignments':
+      return [item.title, item.subject, item.code, item.subjectCode, item.department, item.description]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+    case 'study-materials':
+      return [item.unit, item.subject, item.code, item.department, item.category, item.content, item.fileName]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+    case 'buses':
+      return [item.routeNo, item.busNumber, item.driverName, ...(item.stops || [])]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+    case 'fees':
+      return [item.id, item.studentId, item.title, item.category, item.receiptNo, item.status]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+    case 'notices':
+      return [item.title, item.description, item.author, item.category]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+    case 'complaints':
+      return [item.id, item.studentName, item.roll, item.category, item.subject, item.status]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+    default:
+      return JSON.stringify(item).toLowerCase();
+  }
+}
+
+function applyCollectionQuery(resourceKey, docs, query = {}, scope = { role: '' }) {
+  const plain = docs.map((d) => (typeof d.toJSON === 'function' ? d.toJSON() : d));
+  let result = applyRoleScoping(resourceKey, plain, scope);
+
+  const deptParam = String(query.department || '').trim();
+  const courseParam = String(query.course || '').trim();
+  const semParam = String(query.semester || '').trim();
+  const statusParam = String(query.status || '').trim();
+  const categoryParam = String(query.category || '').trim();
+  const dayParam = String(query.day || '').trim();
+  const studentIdParam = String(query.studentId || '').trim();
+  const searchParam = String(query.search || '').trim().toLowerCase();
+  const sortBy = String(query.sortBy || '').trim();
+  const sortDir = String(query.sortDir || 'asc').trim();
+
+  if (deptParam && deptParam.toLowerCase() !== 'all') {
+    const deptFilters = deptParam.split(',').map((d) => d.trim()).filter(Boolean);
+    result = result.filter((item) =>
+      deptFilters.some((d) => departmentsMatch(item.department, d))
+    );
+  }
+
+  if (courseParam && courseParam.toLowerCase() !== 'all') {
+    const courseLower = courseParam.toLowerCase();
+    result = result.filter((item) => {
+      if (resourceKey === 'faculty') {
+        const assigned = item.assignedSubjects || [];
+        return assigned.some((asg) => {
+          const inferred = inferCourse(
+            asg.targetCourse || '',
+            asg.targetDepartment || item.department
+          );
+          return (
+            (inferred && inferred.toLowerCase() === courseLower) ||
+            String(asg.targetCourse || '').toLowerCase().includes(courseLower)
+          );
+        });
+      }
+      const inferred = inferCourse(
+        item.course || item.courseSemester || item.targetCourse || '',
+        item.department || '',
+        item.roll || item.subjectCode || item.code || ''
+      );
+      return (
+        (inferred && inferred.toLowerCase() === courseLower) ||
+        String(item.courseSemester || item.targetCourse || '')
+          .toLowerCase()
+          .includes(courseLower)
+      );
+    });
+  }
+
+  if (semParam && semParam.toLowerCase() !== 'all') {
+    const targetSem = Number(semParam);
+    if (!Number.isNaN(targetSem)) {
+      result = result.filter((item) => {
+        if (resourceKey === 'faculty') {
+          const assigned = item.assignedSubjects || [];
+          return assigned.some(
+            (asg) =>
+              inferSemester({ targetCourse: asg.targetCourse, code: asg.subjectCode }) === targetSem
+          );
+        }
+        const sem = inferSemester(item);
+        return sem === targetSem;
+      });
+    }
+  }
+
+  if (statusParam && statusParam.toLowerCase() !== 'all') {
+    const stLower = statusParam.toLowerCase();
+    result = result.filter(
+      (item) =>
+        String(item.status || item.feeStatus || '').toLowerCase() === stLower
+    );
+  }
+
+  if (categoryParam && categoryParam.toLowerCase() !== 'all') {
+    const catLower = categoryParam.toLowerCase();
+    result = result.filter(
+      (item) => String(item.category || item.type || '').toLowerCase() === catLower
+    );
+  }
+
+  if (dayParam && dayParam.toLowerCase() !== 'all') {
+    const dayLower = dayParam.toLowerCase();
+    result = result.filter((item) => String(item.day || '').toLowerCase() === dayLower);
+  }
+
+  if (studentIdParam && resourceKey === 'fees') {
+    result = result.filter((item) => item.studentId === studentIdParam);
+  }
+
+  if (searchParam) {
+    result = result.filter((item) =>
+      getSearchableText(resourceKey, item).includes(searchParam)
+    );
+  }
+
+  if (sortBy) {
+    result = sortPlainItems(result, sortBy, sortDir);
+  }
+
+  return result;
+}
+
 // ---------------- HEALTH & BOOTSTRAP ROUTES ----------------
 
 app.get('/api/health', (_req, res) => {
@@ -1200,14 +1753,48 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-app.get('/api/bootstrap', requireDb, async (_req, res) => {
+app.get('/api/bootstrap', requireDb, async (req, res) => {
   try {
     await ensureSeeded();
     const payload = await getBootstrapPayload();
-    res.json({ ok: true, data: payload });
+    const scope = await resolveRoleScope(req);
+    const hasFilters = Boolean(
+      req.query?.department ||
+        req.query?.course ||
+        req.query?.semester ||
+        req.query?.search ||
+        req.query?.sortBy
+    );
+
+    if (!scope.role && !hasFilters) {
+      return res.json({ ok: true, data: payload });
+    }
+
+    const q = req.query || {};
+    const scopedUsers =
+      !scope.role || scope.role === 'admin'
+        ? payload.users
+        : payload.users.filter((u) => u.id === scope.userId);
+
+    return res.json({
+      ok: true,
+      data: {
+        users: scopedUsers,
+        students: applyCollectionQuery('students', payload.students, q, scope),
+        faculty: applyCollectionQuery('faculty', payload.faculty, q, scope),
+        timetable: applyCollectionQuery('timetable', payload.timetable, q, scope),
+        assignments: applyCollectionQuery('assignments', payload.assignments, q, scope),
+        studyMaterials: applyCollectionQuery('study-materials', payload.studyMaterials, q, scope),
+        buses: applyCollectionQuery('buses', payload.buses, q, scope),
+        fees: applyCollectionQuery('fees', payload.fees, q, scope),
+        notices: applyCollectionQuery('notices', payload.notices, q, scope),
+        complaints: applyCollectionQuery('complaints', payload.complaints, q, scope),
+        attendanceRecords: payload.attendanceRecords,
+      },
+    });
   } catch (err) {
     console.error('Bootstrap error:', err);
-    res.status(500).json({ ok: false, message: 'Failed to load campus data.' });
+    return res.status(500).json({ ok: false, message: 'Failed to load campus data.' });
   }
 });
 
@@ -1623,10 +2210,50 @@ app.post('/api/auth/users/:id/reject', requireDb, async (req, res) => {
 
 // ---------------- ATTENDANCE ROUTES ----------------
 
-app.get('/api/attendance', requireDb, async (_req, res) => {
+app.get('/api/attendance', requireDb, async (req, res) => {
   try {
     const records = await AttendanceRecord.find();
-    res.json({ ok: true, items: records });
+    const scope = await resolveRoleScope(req);
+    let items = records.map((r) => (typeof r.toJSON === 'function' ? r.toJSON() : r));
+
+    const { subjectCode, search, sortBy, sortDir } = req.query || {};
+    if (subjectCode && String(subjectCode).toLowerCase() !== 'all') {
+      const codeUpper = String(subjectCode).trim().toUpperCase();
+      items = items.filter((r) => String(r.subjectCode || '').toUpperCase() === codeUpper);
+    }
+
+    if (scope.role === 'student') {
+      if (!scope.studentId) {
+        items = [];
+      } else {
+        items = items
+          .map((r) => ({
+            ...r,
+            entries: (r.entries || []).filter((e) => e.studentId === scope.studentId),
+          }))
+          .filter((r) => r.entries.length > 0);
+      }
+    } else if (scope.role === 'faculty') {
+      items = items.filter(
+        (r) =>
+          scope.subjectCodes.has(String(r.subjectCode || '').toUpperCase()) ||
+          scope.subjectNames.has(String(r.subjectName || '').toLowerCase()) ||
+          (scope.facultyName && r.markedBy === scope.facultyName)
+      );
+    }
+
+    if (search) {
+      const s = String(search).trim().toLowerCase();
+      items = items.filter((r) =>
+        [r.subjectCode, r.subjectName, r.markedBy, r.date].filter(Boolean).join(' ').toLowerCase().includes(s)
+      );
+    }
+
+    if (sortBy) {
+      items = sortPlainItems(items, sortBy, sortDir);
+    }
+
+    res.json({ ok: true, items, total: items.length });
   } catch (err) {
     console.error('Get attendance error:', err);
     res.status(500).json({ ok: false, message: 'Failed to fetch attendance records.' });
@@ -1851,10 +2478,14 @@ app.post('/api/assignments/:id/grade', requireDb, async (req, res) => {
 // ---------------- GENERIC MODULE CRUD ROUTES ----------------
 
 function registerCrudRoutes(basePath, Model, idPrefix) {
-  app.get(basePath, requireDb, async (_req, res) => {
+  const resourceKey = basePath.replace(/^\/api\//, '');
+
+  app.get(basePath, requireDb, async (req, res) => {
     try {
-      const items = await Model.find();
-      res.json({ ok: true, items });
+      const docs = await Model.find();
+      const scope = await resolveRoleScope(req);
+      const items = applyCollectionQuery(resourceKey, docs, req.query || {}, scope);
+      res.json({ ok: true, items, total: items.length });
     } catch (err) {
       console.error(`GET ${basePath} error:`, err);
       res.status(500).json({ ok: false, message: `Failed to load ${basePath}.` });
