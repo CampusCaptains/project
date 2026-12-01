@@ -728,6 +728,902 @@ const sampleSub = (student, extra = {}) => ({
   ...extra,
 });
 
+const FACULTY_DIRECTORY = {
+  'FAC-201': { id: 'FAC-201', name: 'Prof. Rajesh Mehta', department: 'Computer Science' },
+  'FAC-001': { id: 'FAC-001', name: 'Dr. Meera Krishnan', department: 'Computer Science' },
+  'FAC-002': { id: 'FAC-002', name: 'Prof. Rajesh Verma', department: 'Computer Science' },
+  'FAC-003': { id: 'FAC-003', name: 'Dr. Ananya Deshmukh', department: 'Information Technology' },
+  'FAC-005': { id: 'FAC-005', name: 'Prof. Siddharth Joshi', department: 'Information Technology' },
+  'FAC-006': { id: 'FAC-006', name: 'Dr. Priya Nair', department: 'Information Technology' },
+  'FAC-004': { id: 'FAC-004', name: 'Prof. Vikramaditya Nair', department: 'Electronics & Comm.' },
+  'FAC-007': { id: 'FAC-007', name: 'Dr. Kavita Kulkarni', department: 'Electronics & Comm.' },
+  'FAC-008': { id: 'FAC-008', name: 'Prof. Arvind Rao', department: 'Electronics & Comm.' },
+  'FAC-009': { id: 'FAC-009', name: 'Dr. Harish Deshpande', department: 'Mechanical Engineering' },
+  'FAC-010': { id: 'FAC-010', name: 'Prof. Nitin Gokhale', department: 'Mechanical Engineering' },
+  'FAC-011': { id: 'FAC-011', name: 'Dr. Sunita Patil', department: 'Mechanical Engineering' },
+  'FAC-012': { id: 'FAC-012', name: 'Dr. Rameshwar Iyer', department: 'Civil Engineering' },
+  'FAC-013': { id: 'FAC-013', name: 'Prof. Snehal Bhosale', department: 'Civil Engineering' },
+  'FAC-014': { id: 'FAC-014', name: 'Dr. Vivek Joshi', department: 'Civil Engineering' },
+};
+
+const DEPT_ROOMS = {
+  'Computer Science': {
+    lecture: ['LH-301', 'LH-302', 'LH-204', 'LH-205', 'BCA-202'],
+    lab: ['Lab-2 (CS Block)', 'Lab-4 (Systems)', 'AI-Lab 1', 'BCA-Lab 2'],
+  },
+  'Information Technology': {
+    lecture: ['TP-108', 'TP-201', 'TP-204', 'TP-304', 'TP-305', 'LH-302'],
+    lab: ['Lab-1 (Tech Park)', 'Cloud-Lab 2', 'DS-Analytics Lab'],
+  },
+  'Electronics & Comm.': {
+    lecture: ['EC-301', 'EC-302', 'EC-304', 'EE-104', 'EE-105', 'LH-301'],
+    lab: ['VLSI-Lab 1', 'DSP-Lab 2', 'Power-Lab 1'],
+  },
+  'Mechanical Engineering': {
+    lecture: ['ME-201', 'ME-202', 'ME-203', 'MX-105', 'MX-106'],
+    lab: ['CAD-Lab', 'Robotics-Lab', 'Thermal-Lab', 'Mechatronics-Lab'],
+  },
+  'Civil Engineering': {
+    lecture: ['CE-101', 'CE-102', 'CE-103', 'CE-104'],
+    lab: ['Geo-Lab', 'Struct-Lab', 'CAD-Studio-C', 'Survey-Lab'],
+  },
+};
+
+const COURSE_CURRICULUM = [
+  {
+    department: 'Computer Science',
+    course: 'B.Tech Computer Science',
+    semesters: {
+      1: [
+        { code: 'CS101', subject: 'Programming in C & Problem Solving', facultyId: 'FAC-001', topic: 'Pointers, Recursion & Dynamic Memory' },
+        { code: 'CS102', subject: 'Digital Logic & Discrete Math', facultyId: 'FAC-201', topic: 'Boolean Algebra, K-Maps & Combinational Circuits' },
+      ],
+      2: [
+        { code: 'CS201', subject: 'Object-Oriented Programming in C++', facultyId: 'FAC-002', topic: 'Polymorphism, Templates & STL Containers' },
+        { code: 'CS202', subject: 'Data Structures Foundation', facultyId: 'FAC-001', topic: 'Linear Lists, Stacks, Queues & Binary Trees' },
+      ],
+      3: [
+        { code: 'CS301', subject: 'Discrete Structures & Automata', facultyId: 'FAC-001', topic: 'DFA/NFA Equivalence, CFGs & Graph Theory' },
+        { code: 'CS302', subject: 'Object-Oriented Design in Java', facultyId: 'FAC-002', topic: 'SOLID Principles, Generics & Concurrency' },
+      ],
+      4: [
+        { code: 'CS401', subject: 'Computer Organization & Architecture', facultyId: 'FAC-201', topic: 'Pipelining, Cache Coherence & RISC-V ISA' },
+        { code: 'CS402', subject: 'Design & Analysis of Algorithms', facultyId: 'FAC-001', topic: 'Divide & Conquer, Greedy & Dynamic Programming' },
+      ],
+      5: [
+        { code: 'CS501', subject: 'Data Structures & Algorithms', facultyId: 'FAC-001', topic: 'AVL Trees, B-Trees & Shortest Path Graphs' },
+        { code: 'CS502', subject: 'Operating Systems', facultyId: 'FAC-201', topic: 'CPU Scheduling, Virtual Memory & Deadlocks' },
+      ],
+      6: [
+        { code: 'CS601', subject: 'Compiler Design & Formal Languages', facultyId: 'FAC-201', topic: 'LL(1)/LALR Parsing & Three-Address Code' },
+        { code: 'CS602', subject: 'Distributed Systems & Cloud', facultyId: 'FAC-002', topic: 'Raft Consensus, Vector Clocks & Sharding' },
+      ],
+      7: [
+        { code: 'CS701', subject: 'Machine Learning & Pattern Recognition', facultyId: 'FAC-002', topic: 'SVM Kernels, Ensemble Trees & Regularization' },
+        { code: 'CS702', subject: 'Cryptography & Network Security', facultyId: 'FAC-201', topic: 'AES, RSA Signatures & TLS Handshake Protocols' },
+      ],
+      8: [
+        { code: 'CS801', subject: 'High-Performance Parallel Computing', facultyId: 'FAC-201', topic: 'OpenMP, MPI Collectives & CUDA Kernels' },
+        { code: 'CS802', subject: 'Cloud-Native Capstone Architecture', facultyId: 'FAC-001', topic: 'Multi-Region Resiliency & Observability' },
+      ],
+    },
+  },
+  {
+    department: 'Computer Science',
+    course: 'M.Tech AI & Machine Learning',
+    semesters: {
+      1: [
+        { code: 'AI101', subject: 'Statistical Foundations for AI', facultyId: 'FAC-002', topic: 'Bayesian Estimation, MLE & Hypothesis Testing' },
+        { code: 'AI102', subject: 'Convex Optimization & Linear Algebra', facultyId: 'FAC-001', topic: 'SVD, KKT Conditions & Stochastic Gradient Descent' },
+      ],
+      2: [
+        { code: 'AI201', subject: 'Probabilistic Graphical Models', facultyId: 'FAC-002', topic: 'Markov Random Fields & Variational Inference' },
+        { code: 'AI202', subject: 'Reinforcement Learning & Control', facultyId: 'FAC-001', topic: 'MDP Policy Iteration, Q-Learning & PPO' },
+      ],
+      3: [
+        { code: 'AI301', subject: 'Deep Learning & Neural Networks', facultyId: 'FAC-002', topic: 'Transformers, ResNets & Attention Mechanisms' },
+        { code: 'AI302', subject: 'Natural Language Processing & LLMs', facultyId: 'FAC-001', topic: 'Tokenization, LoRA Fine-Tuning & RAG Evaluation' },
+      ],
+      4: [
+        { code: 'AI401', subject: 'MLOps & Scalable Model Deployment', facultyId: 'FAC-201', topic: 'ONNX Quantization, Feature Stores & Drift Alerts' },
+        { code: 'AI402', subject: 'Generative Vision & Thesis Seminar', facultyId: 'FAC-002', topic: 'Latent Diffusion Models & Multimodal Alignment' },
+      ],
+    },
+  },
+  {
+    department: 'Computer Science',
+    course: 'BCA',
+    semesters: {
+      1: [
+        { code: 'BCA101', subject: 'Fundamentals of Computing & C', facultyId: 'FAC-201', topic: 'Control Flow, Arrays, Functions & File I/O' },
+        { code: 'BCA102', subject: 'Web Foundations (HTML/CSS/JS)', facultyId: 'FAC-002', topic: 'Semantic HTML5, Flexbox/Grid & DOM Events' },
+      ],
+      2: [
+        { code: 'BCA201', subject: 'Relational Databases & SQL', facultyId: 'FAC-001', topic: 'Joins, Subqueries, Views & Normalization' },
+        { code: 'BCA202', subject: 'Data Structures Using Python', facultyId: 'FAC-201', topic: 'Lists, Dictionaries, Trees & Graph BFS/DFS' },
+      ],
+      3: [
+        { code: 'BCA301', subject: 'Web Application Development', facultyId: 'FAC-002', topic: 'React Hooks, Express REST APIs & MongoDB CRUD' },
+        { code: 'BCA302', subject: 'Java Programming & JDBC', facultyId: 'FAC-001', topic: 'Collections Framework, Streams & PreparedStatements' },
+      ],
+      4: [
+        { code: 'BCA401', subject: 'Python & Automation Scripting', facultyId: 'FAC-201', topic: 'CLI Tooling, Async Requests & Pandas Pipelines' },
+        { code: 'BCA402', subject: 'Software Testing & QA', facultyId: 'FAC-001', topic: 'Unit Testing, Boundary Analysis & CI Pipelines' },
+      ],
+      5: [
+        { code: 'BCA501', subject: 'Full-Stack React & Node.js', facultyId: 'FAC-002', topic: 'JWT Sessions, State Patterns & Query Caching' },
+        { code: 'BCA502', subject: 'Mobile App Development', facultyId: 'FAC-201', topic: 'Cross-Platform Navigation & Offline Storage' },
+      ],
+      6: [
+        { code: 'BCA601', subject: 'Cloud Deployment & DevOps Basics', facultyId: 'FAC-002', topic: 'Docker Containers, Reverse Proxies & TLS' },
+        { code: 'BCA602', subject: 'Capstone Software Project', facultyId: 'FAC-001', topic: 'System Design Review & Production Acceptance' },
+      ],
+    },
+  },
+  {
+    department: 'Information Technology',
+    course: 'B.Tech Information Technology',
+    semesters: {
+      1: [
+        { code: 'IT101', subject: 'Structured Programming & Unix', facultyId: 'FAC-003', topic: 'Shell Scripting, Process Pipes & C Modularity' },
+        { code: 'IT102', subject: 'Web Markup & Scripting', facultyId: 'FAC-005', topic: 'Accessible Markup, Responsive CSS & ES Modules' },
+      ],
+      2: [
+        { code: 'IT201', subject: 'Object-Oriented Software Design', facultyId: 'FAC-005', topic: 'Design Patterns, UML Diagrams & Exception Safety' },
+        { code: 'IT202', subject: 'Discrete Math for Computing', facultyId: 'FAC-006', topic: 'Predicate Logic, Combinatorics & Recurrences' },
+      ],
+      3: [
+        { code: 'IT301', subject: 'Data Structures & File Systems', facultyId: 'FAC-003', topic: 'Tries, B+ Trees, Hashing & Sequential Files' },
+        { code: 'IT302', subject: 'Computer Systems & Networks', facultyId: 'FAC-006', topic: 'TCP/IP Sockets, DNS Resolution & Memory Paging' },
+      ],
+      4: [
+        { code: 'IT401', subject: 'Web Technologies & Cloud', facultyId: 'FAC-003', topic: 'Docker Compose, REST Services & Reverse Proxies' },
+        { code: 'IT402', subject: 'Information Security', facultyId: 'FAC-006', topic: 'OWASP Top 10, RBAC & Public Key Infrastructure' },
+      ],
+      5: [
+        { code: 'CS503', subject: 'Database Management Systems', facultyId: 'FAC-003', topic: 'BCNF Decomposition, Locking & Query Optimization' },
+        { code: 'IT502', subject: 'Service-Oriented Architecture', facultyId: 'FAC-005', topic: 'API Gateways, OpenAPI Contracts & Rate Limiting' },
+      ],
+      6: [
+        { code: 'IT601', subject: 'Distributed Microservices', facultyId: 'FAC-005', topic: 'Saga Patterns, Circuit Breakers & Service Mesh' },
+        { code: 'IT602', subject: 'Big Data Analytics & Spark', facultyId: 'FAC-006', topic: 'MapReduce, Spark DataFrames & Partition Tuning' },
+      ],
+      7: [
+        { code: 'IT701', subject: 'Site Reliability & Kubernetes', facultyId: 'FAC-005', topic: 'Pods, Autoscaling, SLO Error Budgets & Prometheus' },
+        { code: 'IT702', subject: 'Applied Cryptography & Zero-Trust', facultyId: 'FAC-006', topic: 'mTLS Identities, JWT Key Rotation & Vaults' },
+      ],
+      8: [
+        { code: 'IT801', subject: 'Enterprise Systems Integration', facultyId: 'FAC-003', topic: 'Change Data Capture, ETL & ERP Connectors' },
+        { code: 'IT802', subject: 'Cloud Security Audit Project', facultyId: 'FAC-006', topic: 'IAM Least Privilege & Threat Modeling' },
+      ],
+    },
+  },
+  {
+    department: 'Information Technology',
+    course: 'MCA',
+    semesters: {
+      1: [
+        { code: 'MCA101', subject: 'Advanced Data Structures', facultyId: 'FAC-003', topic: 'Segment Trees, Fenwick Trees & Disjoint Sets' },
+        { code: 'MCA102', subject: 'Modern Operating Systems', facultyId: 'FAC-005', topic: 'Linux cgroups, Namespaces & Virtualization' },
+      ],
+      2: [
+        { code: 'MCA201', subject: 'Enterprise Java & Spring Boot', facultyId: 'FAC-005', topic: 'Dependency Injection, JPA & Transaction Boundaries' },
+        { code: 'MCA202', subject: 'Data Warehousing & Mining', facultyId: 'FAC-006', topic: 'Star Schemas, OLAP Cubes & Association Rules' },
+      ],
+      3: [
+        { code: 'MCA301', subject: 'Enterprise Cloud Architecture', facultyId: 'FAC-005', topic: 'Event-Driven Sagas, CQRS & Idempotent Messaging' },
+        { code: 'MCA302', subject: 'Distributed Database Systems', facultyId: 'FAC-003', topic: 'Consistent Hashing, Paxos & Read Replicas' },
+      ],
+      4: [
+        { code: 'MCA401', subject: 'DevSecOps & Container Security', facultyId: 'FAC-006', topic: 'SBOM Scanning, Signed Images & Policy Gates' },
+        { code: 'MCA402', subject: 'GraphQL & Event-Driven APIs', facultyId: 'FAC-005', topic: 'Schema Federation, DataLoader & WebSockets' },
+      ],
+      5: [
+        { code: 'MCA501', subject: 'AI Engineering for Enterprise', facultyId: 'FAC-006', topic: 'Vector Indexing, Guardrails & Prompt Evaluation' },
+        { code: 'MCA502', subject: 'Cloud FinOps & Observability', facultyId: 'FAC-003', topic: 'OpenTelemetry Traces & Cost Attribution' },
+      ],
+      6: [
+        { code: 'MCA601', subject: 'Production Architecture Capstone', facultyId: 'FAC-005', topic: 'Load Testing, Chaos Drills & Disaster Recovery' },
+        { code: 'MCA602', subject: 'Information Governance & Compliance', facultyId: 'FAC-003', topic: 'Data Retention, Audit Trails & Privacy Controls' },
+      ],
+    },
+  },
+  {
+    department: 'Information Technology',
+    course: 'B.Sc Data Science',
+    semesters: {
+      1: [
+        { code: 'DS101', subject: 'Python for Data Analysis', facultyId: 'FAC-006', topic: 'NumPy Vectorization, Pandas DataFrames & Cleaning' },
+        { code: 'DS102', subject: 'Probability & Descriptive Statistics', facultyId: 'FAC-003', topic: 'Random Variables, Distributions & Bayes Rule' },
+      ],
+      2: [
+        { code: 'DS201', subject: 'Linear Algebra & Vector Calculus', facultyId: 'FAC-006', topic: 'Eigenvalues, Matrix Projections & Gradients' },
+        { code: 'DS202', subject: 'SQL & Relational Data Modeling', facultyId: 'FAC-003', topic: 'Window Functions, CTEs & Analytical Queries' },
+      ],
+      3: [
+        { code: 'DS301', subject: 'Statistical Learning & Python', facultyId: 'FAC-006', topic: 'Bias-Variance Tradeoff, Ridge/Lasso & k-Fold CV' },
+        { code: 'DS302', subject: 'Data Visualization & Storytelling', facultyId: 'FAC-005', topic: 'Multivariate Plots, Dashboards & Color Encoding' },
+      ],
+      4: [
+        { code: 'DS401', subject: 'Supervised Machine Learning', facultyId: 'FAC-006', topic: 'Random Forests, XGBoost & ROC-AUC Calibration' },
+        { code: 'DS402', subject: 'NoSQL & Streaming Pipelines', facultyId: 'FAC-005', topic: 'Document Stores, Windowed Aggregations & Kafka' },
+      ],
+      5: [
+        { code: 'DS501', subject: 'Time-Series Forecasting & Econometrics', facultyId: 'FAC-006', topic: 'ARIMA, Stationarity Tests & Seasonal Decomposition' },
+        { code: 'DS502', subject: 'Cloud Data Lakes & ETL', facultyId: 'FAC-003', topic: 'Parquet Partitioning, dbt Models & Lineage' },
+      ],
+      6: [
+        { code: 'DS601', subject: 'Applied Deep Learning & NLP', facultyId: 'FAC-006', topic: 'Embeddings, Text Classification & Fine-Tuning' },
+        { code: 'DS602', subject: 'Data Science Industry Capstone', facultyId: 'FAC-005', topic: 'A/B Experimentation & Business Impact Metrics' },
+      ],
+    },
+  },
+  {
+    department: 'Electronics & Comm.',
+    course: 'B.Tech Electronics & Comm.',
+    semesters: {
+      1: [
+        { code: 'EC101', subject: 'Basic Electronics & Circuit Theory', facultyId: 'FAC-007', topic: 'Thevenin/Norton Theorems, Diodes & BJT Biasing' },
+        { code: 'EC102', subject: 'Engineering Electromagnetics', facultyId: 'FAC-008', topic: 'Maxwell Equations, Gauss Law & Wave Propagation' },
+      ],
+      2: [
+        { code: 'EC201', subject: 'Analog Electronic Circuits', facultyId: 'FAC-004', topic: 'Op-Amp Feedback, Oscillators & Differential Amps' },
+        { code: 'EC202', subject: 'Digital System Design & Verilog', facultyId: 'FAC-007', topic: 'FSM Synthesis, Flip-Flops & Testbench Simulation' },
+      ],
+      3: [
+        { code: 'EC301', subject: 'Signals & Linear Systems', facultyId: 'FAC-004', topic: 'Fourier Series, Laplace Transforms & LTI Stability' },
+        { code: 'EC302', subject: 'Electronic Instrumentation', facultyId: 'FAC-008', topic: 'Bridge Circuits, DAC/ADC Resolution & Transducers' },
+      ],
+      4: [
+        { code: 'EC401', subject: 'Microcontrollers & Interfacing', facultyId: 'FAC-007', topic: 'ARM GPIO, Timers, PWM, SPI & I2C Protocols' },
+        { code: 'EC402', subject: 'Analog & Digital Communication', facultyId: 'FAC-004', topic: 'AM/FM Modulation, QPSK & Matched Filter SNR' },
+      ],
+      5: [
+        { code: 'EC501', subject: 'Digital Signal Processing', facultyId: 'FAC-004', topic: 'DFT/FFT Butterfly, FIR Windows & IIR Bilinear' },
+        { code: 'CS504', subject: 'Computer Networks', facultyId: 'FAC-004', topic: 'VLSM Subnetting, OSPF Routing & TCP Congestion' },
+      ],
+      6: [
+        { code: 'EC601', subject: 'VLSI Circuit Design & CMOS', facultyId: 'FAC-007', topic: 'CMOS Inverter Delay, Stick Diagrams & Static Timing' },
+        { code: 'EC602', subject: 'Wireless & 5G Mobile Networks', facultyId: 'FAC-004', topic: 'OFDM Subcarriers, MIMO Diversity & Link Budgets' },
+      ],
+      7: [
+        { code: 'EC701', subject: 'RF & Microwave Engineering', facultyId: 'FAC-008', topic: 'Smith Chart Impedance Matching & S-Parameters' },
+        { code: 'EC702', subject: 'Optical Fiber Communication', facultyId: 'FAC-004', topic: 'WDM Links, Dispersion Limits & Photodetectors' },
+      ],
+      8: [
+        { code: 'EC801', subject: 'IoT Edge Hardware Design', facultyId: 'FAC-007', topic: 'BLE/LoRaWAN Power Budgets & PCB Layout Rules' },
+        { code: 'EC802', subject: 'Satellite & Radar Systems', facultyId: 'FAC-008', topic: 'Doppler Processing, Link Margin & Phased Arrays' },
+      ],
+    },
+  },
+  {
+    department: 'Electronics & Comm.',
+    course: 'M.Tech Embedded Systems',
+    semesters: {
+      1: [
+        { code: 'ES101', subject: 'Embedded C & ARM Cortex-M Architecture', facultyId: 'FAC-007', topic: 'NVIC Interrupts, Memory Maps & DMA Transfers' },
+        { code: 'ES102', subject: 'System-on-Chip Verification', facultyId: 'FAC-004', topic: 'SystemVerilog Assertions, UVM & Coverage Closure' },
+      ],
+      2: [
+        { code: 'ES201', subject: 'Embedded Linux & Device Drivers', facultyId: 'FAC-007', topic: 'Device Tree Overlays, Kernel Modules & ioctl' },
+        { code: 'ES202', subject: 'Low-Power ASIC Design', facultyId: 'FAC-008', topic: 'Clock Gating, DVFS Domains & Leakage Control' },
+      ],
+      3: [
+        { code: 'ES301', subject: 'Real-Time Embedded RTOS', facultyId: 'FAC-007', topic: 'FreeRTOS RMS Scheduling, Mutexes & ISR Deferral' },
+        { code: 'ES302', subject: 'FPGA Prototyping & HLS', facultyId: 'FAC-004', topic: 'AXI4-Stream Pipelines & BRAM Resource Balancing' },
+      ],
+      4: [
+        { code: 'ES401', subject: 'Automotive CAN-FD & Safety-Critical Systems', facultyId: 'FAC-008', topic: 'ISO 26262 ASIL Watchdogs & Deterministic Buses' },
+        { code: 'ES402', subject: 'Edge AI Hardware Accelerators', facultyId: 'FAC-007', topic: 'INT8 Systolic Arrays & TinyML Inference Latency' },
+      ],
+    },
+  },
+  {
+    department: 'Electronics & Comm.',
+    course: 'B.Tech Electrical Engineering',
+    semesters: {
+      1: [
+        { code: 'EE101', subject: 'DC & AC Circuit Analysis', facultyId: 'FAC-008', topic: 'Nodal Mesh Equations, Phasors & Three-Phase Power' },
+        { code: 'EE102', subject: 'Electrical Measurements & Sensors', facultyId: 'FAC-007', topic: 'Wattmeter Calibration, CTs/PTs & Error Analysis' },
+      ],
+      2: [
+        { code: 'EE201', subject: 'Electromagnetic Field Theory', facultyId: 'FAC-008', topic: 'Biot-Savart Law, Inductance & Boundary Conditions' },
+        { code: 'EE202', subject: 'Transformers & DC Machines', facultyId: 'FAC-004', topic: 'Equivalent Circuit Tests, Voltage Regulation & Torque' },
+      ],
+      3: [
+        { code: 'EE301', subject: 'Synchronous & Induction Machines', facultyId: 'FAC-008', topic: 'Slip-Torque Curves, V-Curves & Speed Control' },
+        { code: 'EE302', subject: 'Network Synthesis & Filters', facultyId: 'FAC-004', topic: 'Two-Port Z/Y/ABCD Parameters & Foster Synthesis' },
+      ],
+      4: [
+        { code: 'EE401', subject: 'Control Systems Engineering', facultyId: 'FAC-008', topic: 'Root Locus, Bode Stability Margins & PID Tuning' },
+        { code: 'EE402', subject: 'Power Generation & Transmission', facultyId: 'FAC-007', topic: 'Sag-Tension, Corona Loss & Per-Unit Load Flow' },
+      ],
+      5: [
+        { code: 'EE501', subject: 'Power Electronics & Drives', facultyId: 'FAC-008', topic: 'Buck/Boost Converters, SPWM Inverters & THD' },
+        { code: 'EE502', subject: 'Power System Protection & Switchgear', facultyId: 'FAC-004', topic: 'IDMT Overcurrent Relays, Distance Zones & SF6' },
+      ],
+      6: [
+        { code: 'EE601', subject: 'High-Voltage & HVDC Engineering', facultyId: 'FAC-008', topic: 'Impulse Generators, Insulation Breakdown & HVDC Links' },
+        { code: 'EE602', subject: 'Smart Grid & Renewable Integration', facultyId: 'FAC-007', topic: 'MPPT Solar Inverters, PMUs & Grid Synchronization' },
+      ],
+      7: [
+        { code: 'EE701', subject: 'Electric Vehicle Powertrains', facultyId: 'FAC-008', topic: 'PMSM Field-Oriented Control & BMS Balancing' },
+        { code: 'EE702', subject: 'Industrial SCADA & Telemetry', facultyId: 'FAC-004', topic: 'IEC 61850 Substations, Modbus & RTU Interlocks' },
+      ],
+      8: [
+        { code: 'EE801', subject: 'Microgrid Energy Storage Systems', facultyId: 'FAC-008', topic: 'Islanded Droop Control & BESS Dispatch' },
+        { code: 'EE802', subject: 'Grid Stability & FACTS Project', facultyId: 'FAC-007', topic: 'STATCOM Voltage Support & Transient Stability' },
+      ],
+    },
+  },
+  {
+    department: 'Mechanical Engineering',
+    course: 'B.Tech Mechanical Engineering',
+    semesters: {
+      1: [
+        { code: 'ME101', subject: 'Engineering Mechanics & Statics', facultyId: 'FAC-009', topic: 'Free-Body Diagrams, Trusses & Moment of Inertia' },
+        { code: 'ME102', subject: 'Engineering Graphics & CAD', facultyId: 'FAC-010', topic: 'Orthographic Projections, Isometric Views & GD&T' },
+      ],
+      2: [
+        { code: 'ME201', subject: 'Strength of Materials', facultyId: 'FAC-009', topic: 'Bending Moment Diagrams, Torsion & Mohr Circle' },
+        { code: 'ME202', subject: 'Manufacturing Processes & Metrology', facultyId: 'FAC-010', topic: 'Metal Cutting Mechanics, Casting & Fit Tolerances' },
+      ],
+      3: [
+        { code: 'ME301', subject: 'Engineering Thermodynamics', facultyId: 'FAC-009', topic: 'First/Second Laws, Entropy & Ideal Gas Cycles' },
+        { code: 'ME302', subject: 'Material Science & Metallurgy', facultyId: 'FAC-011', topic: 'Iron-Carbon Phase Diagrams, TTT & Heat Treatment' },
+      ],
+      4: [
+        { code: 'ME401', subject: 'Kinematics of Machinery', facultyId: 'FAC-009', topic: 'Four-Bar Linkages, Cam Profiles & Gear Trains' },
+        { code: 'ME402', subject: 'Applied Fluid Dynamics', facultyId: 'FAC-011', topic: 'Navier-Stokes, Boundary Layers & Pipe Networks' },
+      ],
+      5: [
+        { code: 'ME501', subject: 'Thermodynamics & Heat Transfer', facultyId: 'FAC-009', topic: 'Rankine Cycles, Composite Conduction & Convection' },
+        { code: 'ME502', subject: 'CAD/CAM & CNC Systems', facultyId: 'FAC-010', topic: 'Bezier Curves, G-Code Toolpaths & Post-Processors' },
+      ],
+      6: [
+        { code: 'ME601', subject: 'Machine Design & Tribology', facultyId: 'FAC-010', topic: 'Fatigue S-N Curves, Shaft Sizing & Bearing Life' },
+        { code: 'ME602', subject: 'Internal Combustion & Turbomachinery', facultyId: 'FAC-009', topic: 'Turbocharger Matching, Combustion & Velocity Triangles' },
+      ],
+      7: [
+        { code: 'ME701', subject: 'Finite Element Analysis in Design', facultyId: 'FAC-010', topic: '2D CST Elements, Mesh Convergence & Modal Analysis' },
+        { code: 'ME702', subject: 'Refrigeration & HVAC Systems', facultyId: 'FAC-011', topic: 'VCR Cycles, Psychrometric Charts & Cooling Loads' },
+      ],
+      8: [
+        { code: 'ME801', subject: 'Additive Manufacturing & 3D Printing', facultyId: 'FAC-010', topic: 'SLM Metal Sintering, Topology Optimization & DFM' },
+        { code: 'ME802', subject: 'Renewable Thermal Energy Systems', facultyId: 'FAC-009', topic: 'Solar Concentrators, Biomass & Waste-Heat Recovery' },
+      ],
+    },
+  },
+  {
+    department: 'Mechanical Engineering',
+    course: 'M.Tech CAD/CAM & Robotics',
+    semesters: {
+      1: [
+        { code: 'MR101', subject: 'Computational Geometry & CAD Modeling', facultyId: 'FAC-010', topic: 'NURBS Surfaces, B-Rep Kernels & Boolean Ops' },
+        { code: 'MR102', subject: 'Advanced Solid Mechanics', facultyId: 'FAC-009', topic: 'Stress Tensors, Yield Criteria & Energy Methods' },
+      ],
+      2: [
+        { code: 'MR201', subject: 'CNC Toolpath Generation & CAM', facultyId: 'FAC-010', topic: '5-Axis Sculptured Milling & Collision Avoidance' },
+        { code: 'MR202', subject: 'Mechatronic Actuators & Servo Drives', facultyId: 'FAC-011', topic: 'Harmonic Drives, Brushless Servos & Closed Loops' },
+      ],
+      3: [
+        { code: 'MR301', subject: 'Industrial Robotics & Kinematics', facultyId: 'FAC-010', topic: 'DH Parameters, Jacobian Singularities & Trajectories' },
+        { code: 'MR302', subject: 'Robot Vision & Path Planning', facultyId: 'FAC-011', topic: 'Stereo Calibration, RRT* & Force-Torque Control' },
+      ],
+      4: [
+        { code: 'MR401', subject: 'Digital Twin & Smart Factory', facultyId: 'FAC-010', topic: 'OPC-UA Telemetry, OEE Simulation & Cell Layout' },
+        { code: 'MR402', subject: 'Autonomous Cobot Systems Thesis', facultyId: 'FAC-009', topic: 'ISO/TS 15066 Safety & Compliant Manipulation' },
+      ],
+    },
+  },
+  {
+    department: 'Mechanical Engineering',
+    course: 'B.Tech Mechatronics',
+    semesters: {
+      1: [
+        { code: 'MX101', subject: 'Mechanics & Workshop Practice', facultyId: 'FAC-009', topic: 'Force Equilibrium, Machining Fits & Fabrication' },
+        { code: 'MX102', subject: 'Analog & Digital Circuits', facultyId: 'FAC-011', topic: 'Signal Conditioning Op-Amps & Logic Gate Timers' },
+      ],
+      2: [
+        { code: 'MX201', subject: 'Signals, Transducers & Instrumentation', facultyId: 'FAC-011', topic: 'Strain Gauges, LVDTs, Encoders & DAQ Sampling' },
+        { code: 'MX202', subject: 'Parametric 3D Modeling', facultyId: 'FAC-010', topic: 'Assembly Constraints, Sheet Metal & BOM Drawings' },
+      ],
+      3: [
+        { code: 'MX301', subject: 'Microcontroller Systems for Robotics', facultyId: 'FAC-011', topic: 'PWM Motor H-Bridges, Quadrature Interrupts & UART' },
+        { code: 'MX302', subject: 'Fluid Power & Pneumatics', facultyId: 'FAC-009', topic: 'Electro-Pneumatic Cascade Circuits & Servo Valves' },
+      ],
+      4: [
+        { code: 'MX401', subject: 'Dynamics & Vibration Control', facultyId: 'FAC-009', topic: 'Damped SDOF Response, Resonance & Isolation Mounts' },
+        { code: 'MX402', subject: 'Industrial Drives & Motion Control', facultyId: 'FAC-010', topic: 'Stepper Microstepping, VFDs & S-Curve Profiles' },
+      ],
+      5: [
+        { code: 'MX501', subject: 'Sensors, Actuators & PLC Automation', facultyId: 'FAC-011', topic: 'IEC 61131-3 Ladder Logic, PID & 4-20 mA Loops' },
+        { code: 'MX502', subject: 'Machine Vision & Embedded Control', facultyId: 'FAC-010', topic: 'Edge Detection, Fiducial Tracking & Defect Sorting' },
+      ],
+      6: [
+        { code: 'MX601', subject: 'Autonomous Mobile Robotics', facultyId: 'FAC-010', topic: 'LiDAR SLAM, Odometry Fusion & Pure Pursuit' },
+        { code: 'MX602', subject: 'SCADA & Factory Networking', facultyId: 'FAC-011', topic: 'PROFINET, EtherCAT Real-Time Rings & HMIs' },
+      ],
+      7: [
+        { code: 'MX701', subject: 'Precision Mechatronic Design', facultyId: 'FAC-010', topic: 'Flexure Stages, Ball Screws & Thermal Drift' },
+        { code: 'MX702', subject: 'Predictive Maintenance & IoT', facultyId: 'FAC-011', topic: 'FFT Bearing Diagnostics & MQTT Edge Gateways' },
+      ],
+      8: [
+        { code: 'MX801', subject: 'Cyber-Physical Manufacturing', facultyId: 'FAC-010', topic: 'Flexible Manufacturing Cells & Digital Thread' },
+        { code: 'MX802', subject: 'Mechatronics System Integration', facultyId: 'FAC-009', topic: 'HIL Verification, EMC Shielding & Commissioning' },
+      ],
+    },
+  },
+  {
+    department: 'Civil Engineering',
+    course: 'B.Tech Civil Engineering',
+    semesters: {
+      1: [
+        { code: 'CE101', subject: 'Engineering Mechanics & Statics', facultyId: 'FAC-012', topic: 'Resultant Forces, Friction & Centroid Calculations' },
+        { code: 'CE102', subject: 'Building Materials & Construction', facultyId: 'FAC-013', topic: 'OPC Cement Hydration, Aggregates & Brick Masonry' },
+      ],
+      2: [
+        { code: 'CE201', subject: 'Plane & Geodetic Surveying', facultyId: 'FAC-014', topic: 'Theodolite Traversing, Tachometry & Leveling' },
+        { code: 'CE202', subject: 'Fluid Mechanics for Civil', facultyId: 'FAC-013', topic: 'Hydrostatic Pressure, Venturimeters & Open Channels' },
+      ],
+      3: [
+        { code: 'CE301', subject: 'Mechanics of Solids', facultyId: 'FAC-012', topic: 'Shear Force, Deflection of Beams & Buckling Columns' },
+        { code: 'CE302', subject: 'Engineering Geology & Hydrology', facultyId: 'FAC-014', topic: 'Unit Hydrographs, Aquifers & Rock Mass Rating' },
+      ],
+      4: [
+        { code: 'CE401', subject: 'Concrete Technology & Testing', facultyId: 'FAC-013', topic: 'IS 10262 Mix Design, Slump & Non-Destructive NDT' },
+        { code: 'CE402', subject: 'Water Resources & Irrigation', facultyId: 'FAC-014', topic: 'Gravity Dam Stability, Spillways & Canal Lining' },
+      ],
+      5: [
+        { code: 'CE501', subject: 'Structural Analysis & Design', facultyId: 'FAC-012', topic: 'Moment Distribution, Matrix Stiffness & RCC Slabs' },
+        { code: 'CE502', subject: 'Geotechnical Engineering', facultyId: 'FAC-013', topic: 'Triaxial Shear, Terzaghi Consolidation & Slope Stability' },
+      ],
+      6: [
+        { code: 'CE601', subject: 'Design of Steel & Composite Structures', facultyId: 'FAC-012', topic: 'IS 800 Bolted/Welded Girders & Plate Buckling' },
+        { code: 'CE602', subject: 'Environmental & Wastewater Engineering', facultyId: 'FAC-013', topic: 'BOD Kinetics, Activated Sludge & Rapid Sand Filters' },
+      ],
+      7: [
+        { code: 'CE701', subject: 'Foundation & Retaining Wall Design', facultyId: 'FAC-013', topic: 'Bearing Capacity, Pile Groups & Earth Pressure' },
+        { code: 'CE702', subject: 'Urban Transit & Pavement Engineering', facultyId: 'FAC-014', topic: 'IRC Flexible/Rigid Pavements & Signal Timing' },
+      ],
+      8: [
+        { code: 'CE801', subject: 'Earthquake-Resistant RCC Design', facultyId: 'FAC-012', topic: 'IS 1893 Base Shear, Ductile Detailing & Shear Walls' },
+        { code: 'CE802', subject: 'Construction Project & BIM Management', facultyId: 'FAC-014', topic: 'CPM/PERT Crashing, Earned Value & 4D BIM' },
+      ],
+    },
+  },
+  {
+    department: 'Civil Engineering',
+    course: 'M.Tech Structural Engineering',
+    semesters: {
+      1: [
+        { code: 'SE101', subject: 'Advanced Matrix Structural Analysis', facultyId: 'FAC-012', topic: '3D Space Frames, Static Condensation & P-Delta' },
+        { code: 'SE102', subject: 'Theory of Elasticity & Plasticity', facultyId: 'FAC-013', topic: 'Airy Stress Functions, Torsion & Yield Line Theory' },
+      ],
+      2: [
+        { code: 'SE201', subject: 'Structural Dynamics & Seismic Analysis', facultyId: 'FAC-012', topic: 'Modal Superposition, Response Spectra & Base Isolation' },
+        { code: 'SE202', subject: 'Prestressed Concrete Bridges', facultyId: 'FAC-013', topic: 'Prestress Losses, Anchorage Zones & Box Girders' },
+      ],
+      3: [
+        { code: 'SE301', subject: 'Finite Element Structural Modeling', facultyId: 'FAC-012', topic: 'Isoparametric Shell Elements & Nonlinear Pushover' },
+        { code: 'SE302', subject: 'Soil-Structure Interaction', facultyId: 'FAC-013', topic: 'Winkler Springs, Raft Foundations & Dynamic Impedance' },
+      ],
+      4: [
+        { code: 'SE401', subject: 'Tall Buildings & Wind Engineering', facultyId: 'FAC-012', topic: 'Outrigger Frames, Vortex Shedding & Tuned Dampers' },
+        { code: 'SE402', subject: 'Structural Health Monitoring Thesis', facultyId: 'FAC-014', topic: 'Accelerometer Modal ID & Fiber Bragg Sensors' },
+      ],
+    },
+  },
+  {
+    department: 'Civil Engineering',
+    course: 'Diploma Civil Engineering',
+    semesters: {
+      1: [
+        { code: 'DC101', subject: 'Applied Mechanics & Construction Tech', facultyId: 'FAC-012', topic: 'Coplanar Forces, Scaffolding & Formwork Systems' },
+        { code: 'DC102', subject: 'Civil Engineering Drawing', facultyId: 'FAC-014', topic: 'Residential Plan, Elevation & Foundation Sections' },
+      ],
+      2: [
+        { code: 'DC201', subject: 'Chain & Compass Surveying', facultyId: 'FAC-014', topic: 'Ranging Lines, Prismatic Compass & Local Attraction' },
+        { code: 'DC202', subject: 'Building Construction & Masonry', facultyId: 'FAC-013', topic: 'English/Flemish Bonds, Damp-Proofing & Plastering' },
+      ],
+      3: [
+        { code: 'DC301', subject: 'Surveying & AutoCAD Drafting', facultyId: 'FAC-014', topic: 'Total Station Traversing, Bowditch & DXF Contours' },
+        { code: 'DC302', subject: 'Hydraulics & Irrigation Practice', facultyId: 'FAC-013', topic: 'Manning Formula, Weirs & Drip Irrigation Layouts' },
+      ],
+      4: [
+        { code: 'DC401', subject: 'Concrete Mix Design & Lab Testing', facultyId: 'FAC-013', topic: 'Cube Compressive Strength, Workability & Admixtures' },
+        { code: 'DC402', subject: 'Highway & Bridge Maintenance', facultyId: 'FAC-014', topic: 'Bituminous Resurfacing, Culverts & Drainage Checks' },
+      ],
+      5: [
+        { code: 'DC501', subject: 'Estimating, Costing & Quantity Survey', facultyId: 'FAC-012', topic: 'Centre-Line Method, Bar Bending & Rate Analysis' },
+        { code: 'DC502', subject: 'Public Health & Plumbing Systems', facultyId: 'FAC-013', topic: 'Water Distribution Loops, Traps & Septic Tanks' },
+      ],
+      6: [
+        { code: 'DC601', subject: 'Site Supervision & Safety Practice', facultyId: 'FAC-014', topic: 'Quality Checklists, PPE Compliance & Site Logs' },
+        { code: 'DC602', subject: 'RCC Detailing & Field Project', facultyId: 'FAC-012', topic: 'Beam/Column Stirrup Schedules & Layout Marking' },
+      ],
+    },
+  },
+];
+
+function parseSeedTimeMinutes(part = '', fallbackMeridiem = '') {
+  const m = String(part).trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+  if (!m) return null;
+  let hours = Number(m[1]);
+  const mins = Number(m[2]);
+  const meridiem = (m[3] || fallbackMeridiem || '').toUpperCase();
+  if (meridiem === 'PM' && hours < 12) hours += 12;
+  if (meridiem === 'AM' && hours === 12) hours = 0;
+  return hours * 60 + mins;
+}
+
+function parseSeedTimeRange(timeStr = '') {
+  const parts = String(timeStr || '').trim().split(/\s*(?:-|–|—|\bto\b)\s*/i).filter(Boolean);
+  if (parts.length < 2) return null;
+  const startMatch = parts[0].match(/(AM|PM)/i);
+  const endMatch = parts[1].match(/(AM|PM)/i);
+  const start = parseSeedTimeMinutes(parts[0], endMatch ? endMatch[1] : '');
+  let end = parseSeedTimeMinutes(parts[1], startMatch ? startMatch[1] : '');
+  if (start === null || end === null) return null;
+  if (end <= start && !endMatch && end + 12 * 60 > start) end += 12 * 60;
+  return end > start ? { start, end } : null;
+}
+
+function hasSeedTimetableConflict(candidate, placedSlots) {
+  const candDay = String(candidate.day || '').trim().toLowerCase();
+  const candRange = parseSeedTimeRange(candidate.time);
+  if (!candRange) return true;
+  const candFacultyId = String(candidate.facultyId || '').trim();
+  const candFaculty = String(candidate.faculty || '').trim().toLowerCase();
+  const candRoom = String(candidate.room || '').trim().toLowerCase();
+
+  for (const slot of placedSlots) {
+    if (String(slot.day || '').trim().toLowerCase() !== candDay) continue;
+    const slotRange = parseSeedTimeRange(slot.time);
+    if (!slotRange) continue;
+    if (!(candRange.start < slotRange.end && slotRange.start < candRange.end)) continue;
+
+    if (
+      (candFacultyId && slot.facultyId && candFacultyId === slot.facultyId) ||
+      (candFaculty && slot.faculty && candFaculty === String(slot.faculty).trim().toLowerCase())
+    ) {
+      return true;
+    }
+    if (candRoom && slot.room && candRoom === String(slot.room).trim().toLowerCase()) {
+      return true;
+    }
+    if (
+      slot.department === candidate.department &&
+      slot.targetCourse === candidate.targetCourse &&
+      Number(slot.semester) === Number(candidate.semester) &&
+      (!slot.batch || !candidate.batch || slot.batch === candidate.batch)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function buildExpandedAcademicRecords({
+  students,
+  starterTimetable,
+  starterAssignments,
+  starterStudyMaterials,
+  sampleSubFn,
+}) {
+  const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const PERIODS = [
+    '09:00 AM - 10:00 AM',
+    '10:15 AM - 11:15 AM',
+    '11:30 AM - 12:30 PM',
+    '02:00 PM - 03:00 PM',
+    '03:15 PM - 04:15 PM',
+    '04:30 PM - 05:30 PM',
+  ];
+
+  const facultyByDept = {};
+  Object.values(FACULTY_DIRECTORY).forEach((f) => {
+    if (!facultyByDept[f.department]) facultyByDept[f.department] = [];
+    facultyByDept[f.department].push(f);
+  });
+
+  // 1. Expand Timetable Slots (conflict-free across all 30 classes & 96 course-semesters)
+  const timetable = [...starterTimetable];
+  let ttSeq = 43;
+
+  COURSE_CURRICULUM.forEach((courseSpec, courseIdx) => {
+    const dept = courseSpec.department;
+    const rooms = DEPT_ROOMS[dept] || DEPT_ROOMS['Computer Science'];
+    const deptFacs = facultyByDept[dept] || [];
+
+    Object.entries(courseSpec.semesters).forEach(([semKey, subjects]) => {
+      const semester = Number(semKey);
+      const batch = semester % 2 === 1 ? 'odd' : 'even';
+      const existingForSem = timetable.filter(
+        (s) => s.targetCourse === courseSpec.course && Number(s.semester) === semester && s.batch === batch
+      );
+      const needed = Math.max(0, 2 - existingForSem.length);
+      if (needed === 0) return;
+
+      const existingCodes = new Set(existingForSem.map((s) => String(s.code || '').replace(/L$/i, '')));
+      const candidateSubjects = subjects.filter((sub) => !existingCodes.has(sub.code));
+      const pickedSubjects = [...candidateSubjects, ...subjects].slice(0, needed);
+      const usedDays = new Set(existingForSem.map((s) => s.day));
+
+      pickedSubjects.forEach((subj, subIdx) => {
+        const slotType =
+          subIdx === 1
+            ? (semester % 3 === 0 ? 'Workshop' : semester % 2 === 0 ? 'Lab' : 'Tutorial')
+            : 'Lecture';
+        const roomPool = slotType === 'Lab' || slotType === 'Workshop' ? rooms.lab : rooms.lecture;
+        const primaryFac = FACULTY_DIRECTORY[subj.facultyId] || deptFacs[0];
+        const facOrder = [primaryFac, ...deptFacs.filter((f) => f.id !== primaryFac.id)];
+
+        let placed = null;
+        const dayOffset = (courseIdx * 2 + semester + subIdx * 3) % DAYS.length;
+        const periodOffset = (courseIdx + semester * 2 + subIdx) % PERIODS.length;
+
+        const orderedDays = [
+          ...DAYS.slice(dayOffset).concat(DAYS.slice(0, dayOffset)).filter((d) => !usedDays.has(d)),
+          ...DAYS.slice(dayOffset).concat(DAYS.slice(0, dayOffset)).filter((d) => usedDays.has(d)),
+        ];
+        const orderedPeriods = PERIODS.slice(periodOffset).concat(PERIODS.slice(0, periodOffset));
+
+        outer: for (const fac of facOrder) {
+          for (const day of orderedDays) {
+            for (const time of orderedPeriods) {
+              for (let rIdx = 0; rIdx < roomPool.length; rIdx += 1) {
+                const room = roomPool[(rIdx + courseIdx + semester) % roomPool.length];
+                const candidate = {
+                  id: `TT-${String(ttSeq).padStart(2, '0')}`,
+                  day,
+                  time,
+                  code: slotType === 'Lab' ? `${subj.code}L` : subj.code,
+                  subject: slotType === 'Lab' ? `${subj.subject} Lab` : subj.subject,
+                  room,
+                  faculty: fac.name,
+                  facultyId: fac.id,
+                  department: dept,
+                  targetCourse: courseSpec.course,
+                  semester,
+                  batch,
+                  type: slotType,
+                };
+                if (!hasSeedTimetableConflict(candidate, timetable)) {
+                  placed = candidate;
+                  break outer;
+                }
+              }
+            }
+          }
+        }
+
+        if (placed) {
+          timetable.push(placed);
+          usedDays.add(placed.day);
+          ttSeq += 1;
+        }
+      });
+    });
+  });
+
+  // 2. Expand Assignments (covering all 30 classes & 96 course-semesters with real students)
+  const assignments = [...starterAssignments];
+  let asgSeq = 18;
+
+  const ASG_TITLES = [
+    (sub) => `${sub.subject}: Applied Problem Set & Implementation`,
+    (sub) => `${sub.subject}: Lab Verification & Analysis Report`,
+    (sub) => `${sub.subject}: Design Specification & Case Study`,
+    (sub) => `${sub.subject}: Simulation, Modeling & Critique`,
+  ];
+
+  const DUE_DATES = [
+    '2026-11-22', '2026-11-26', '2026-11-30', '2026-12-03',
+    '2026-12-05', '2026-12-07', '2026-12-09', '2026-12-12',
+  ];
+
+  COURSE_CURRICULUM.forEach((courseSpec, courseIdx) => {
+    Object.entries(courseSpec.semesters).forEach(([semKey, subjects]) => {
+      const semester = Number(semKey);
+      const existingForSem = assignments.filter(
+        (a) => a.targetCourse === courseSpec.course && Number(a.semester) === semester
+      );
+      if (existingForSem.length > 0) return;
+
+      const subj = subjects[(courseIdx + semester) % subjects.length];
+      const fac = FACULTY_DIRECTORY[subj.facultyId] || { id: 'FAC-001', name: 'Faculty' };
+      const cohortStudents = students.filter(
+        (s) => s.course === courseSpec.course && Number(s.semester) === semester
+      );
+      const pattern = (asgSeq + courseIdx + semester) % 6;
+      const maxMarks = [20, 25, 30][(courseIdx + semester) % 3];
+      const hardCopyRequired = (asgSeq + semester) % 2 === 0;
+      const dueDate = DUE_DATES[(asgSeq + semester) % DUE_DATES.length];
+
+      const submissions = [];
+      if (cohortStudents.length > 0 && pattern !== 5) {
+        const st1 = cohortStudents[0];
+        const st2 = cohortStudents[1] || null;
+
+        if (pattern === 0 || pattern === 1) {
+          const m1 = Math.max(Math.round(maxMarks * 0.78), maxMarks - ((asgSeq % 4) + 1));
+          submissions.push(
+            sampleSubFn(st1, {
+              submittedAt: '2026-11-20',
+              submissionNote: `Submitted ${subj.code} deliverables covering ${subj.topic}.`,
+              status: 'Graded',
+              marks: m1,
+              grade: computeLetterGrade(m1, maxMarks),
+              feedback: `Strong coverage of ${subj.topic}; clean verification steps.`,
+              gradedAt: '2026-11-24',
+              gradedBy: fac.name,
+              hardCopyStatus: hardCopyRequired ? 'Verified' : 'Not Required',
+              hardCopyReceivedDate: hardCopyRequired ? '2026-11-21' : '',
+              hardCopyNotes: hardCopyRequired ? `Verified & signed by ${fac.name}.` : '',
+            })
+          );
+          if (st2) {
+            if (pattern === 0) {
+              submissions.push(
+                sampleSubFn(st2, {
+                  submittedAt: '2026-11-25',
+                  submissionNote: `Attached ${subj.code} report and test outputs for ${subj.topic}.`,
+                  status: 'Submitted',
+                  hardCopyStatus: hardCopyRequired ? 'Submitted Hard Copy' : 'Not Required',
+                  hardCopyReceivedDate: hardCopyRequired ? '2026-11-26' : '',
+                  hardCopyNotes: hardCopyRequired ? 'Hard copy logged at department office.' : '',
+                })
+              );
+            } else {
+              const m2 = Math.max(Math.round(maxMarks * 0.72), maxMarks - ((asgSeq % 5) + 2));
+              submissions.push(
+                sampleSubFn(st2, {
+                  submittedAt: '2026-11-21',
+                  submissionNote: `Completed ${subj.code} derivation and experimental summary.`,
+                  status: 'Graded',
+                  marks: m2,
+                  grade: computeLetterGrade(m2, maxMarks),
+                  feedback: 'Accurate methodology; expand conclusion error bounds.',
+                  gradedAt: '2026-11-25',
+                  gradedBy: fac.name,
+                  hardCopyStatus: hardCopyRequired ? 'Verified' : 'Not Required',
+                  hardCopyReceivedDate: hardCopyRequired ? '2026-11-22' : '',
+                  hardCopyNotes: hardCopyRequired ? 'Checked in lab session.' : '',
+                })
+              );
+            }
+          }
+        } else {
+          submissions.push(
+            sampleSubFn(st1, {
+              submittedAt: '2026-11-27',
+              submissionNote: `Uploaded ${subj.code} solution set focusing on ${subj.topic}.`,
+              status: 'Submitted',
+              hardCopyStatus: hardCopyRequired
+                ? pattern === 2
+                  ? 'Pending Hard Copy'
+                  : 'Submitted Hard Copy'
+                : 'Not Required',
+              hardCopyReceivedDate: hardCopyRequired && pattern !== 2 ? '2026-11-28' : '',
+              hardCopyNotes:
+                hardCopyRequired && pattern !== 2 ? 'Submitted bound copy to faculty cabin.' : '',
+            })
+          );
+          if (st2 && pattern === 3) {
+            submissions.push(
+              sampleSubFn(st2, {
+                submittedAt: '2026-11-28',
+                submissionNote: `Completed ${subj.code} workbook and validation plots.`,
+                status: 'Submitted',
+                hardCopyStatus: hardCopyRequired ? 'Pending Hard Copy' : 'Not Required',
+              })
+            );
+          }
+        }
+      }
+
+      const topStatus =
+        submissions.length === 0
+          ? 'Pending'
+          : submissions.every((s) => s.status === 'Graded')
+          ? 'Graded'
+          : 'Submitted';
+
+      assignments.push({
+        id: `ASG-${String(asgSeq).padStart(2, '0')}`,
+        title: ASG_TITLES[(asgSeq + semester) % ASG_TITLES.length](subj),
+        subject: subj.subject,
+        code: subj.code,
+        subjectCode: subj.code,
+        department: courseSpec.department,
+        targetCourse: courseSpec.course,
+        semester,
+        dueDate,
+        status: topStatus,
+        marks: topStatus === 'Graded' ? submissions[0]?.marks ?? null : null,
+        maxMarks,
+        hardCopyRequired,
+        faculty: fac.name,
+        createdBy: fac.name,
+        createdById: fac.id,
+        description: `Complete structured exercises and verification for ${subj.subject} (${subj.code}) covering ${subj.topic}.`,
+        submissions,
+      });
+      asgSeq += 1;
+    });
+  });
+
+  // 3. Expand Study Materials (at least 2 items for every one of the 96 course-semesters)
+  const studyMaterials = [...starterStudyMaterials];
+  let matSeq = 19;
+
+  COURSE_CURRICULUM.forEach((courseSpec, courseIdx) => {
+    Object.entries(courseSpec.semesters).forEach(([semKey, subjects]) => {
+      const semester = Number(semKey);
+      const existingForSem = studyMaterials.filter(
+        (m) => m.targetCourse === courseSpec.course && Number(m.semester) === semester
+      );
+      const needed = Math.max(0, 2 - existingForSem.length);
+      if (needed === 0) return;
+
+      const existingCodes = new Set(existingForSem.map((m) => m.code));
+      const orderedSubjects = [
+        ...subjects.filter((s) => !existingCodes.has(s.code)),
+        ...subjects.filter((s) => existingCodes.has(s.code)),
+      ];
+
+      for (let i = 0; i < needed; i += 1) {
+        const subj = orderedSubjects[i % orderedSubjects.length];
+        const fac = FACULTY_DIRECTORY[subj.facultyId] || { id: 'FAC-001', name: 'Faculty' };
+        const variant = (matSeq + courseIdx + semester + i) % 5;
+
+        let category = 'Unit Notes';
+        let unit = `Unit ${((semester + i) % 4) + 1}: ${subj.topic}`;
+        let content = `Comprehensive lecture notes for ${subj.subject} (${subj.code}, Sem ${semester}) covering ${subj.topic}, worked numerical examples, and key design trade-offs.`;
+
+        if (variant === 1) {
+          category = 'Lab Manual';
+          unit = `Lab Manual: Practical Experiments in ${subj.topic}`;
+          content = `Step-by-step lab procedures, apparatus/software setup, verification test cases, and viva questions for ${subj.subject} (${subj.code}).`;
+        } else if (variant === 2) {
+          category = 'Question Bank';
+          unit = `Question Bank: Mid-Sem & End-Sem Practice (${subj.code})`;
+          content = `Curated 2-mark conceptual questions, 5-mark analytical problems, and 10-mark design derivations on ${subj.topic} with marking scheme hints.`;
+        } else if (variant === 3) {
+          category = 'Unit Notes';
+          unit = `Quick Reference Sheet: ${subj.topic} Formulas & Summary`;
+          content = `One-page rapid revision reference sheet summarizing core equations, complexity/design tables, standard definitions, and common pitfalls in ${subj.subject}.`;
+        } else if (variant === 4) {
+          category = 'Test Result';
+          unit = `Mid-Sem Quiz Summary & Review Sheet (${subj.code})`;
+          content = `Class average: ${(15.2 + ((matSeq + semester) % 4) * 0.7).toFixed(1)} / 20. Detailed solutions and common error breakdown for ${subj.topic}.`;
+        }
+
+        const dayNum = String(10 + ((matSeq + semester) % 18)).padStart(2, '0');
+        studyMaterials.push({
+          id: `MAT-${String(matSeq).padStart(2, '0')}`,
+          subject: subj.subject,
+          code: subj.code,
+          department: courseSpec.department,
+          targetCourse: courseSpec.course,
+          semester,
+          category,
+          unit,
+          uploadedBy: fac.name,
+          uploadedById: fac.id,
+          updatedAt: `2026-11-${dayNum}`,
+          type: category,
+          content,
+        });
+        matSeq += 1;
+      }
+    });
+  });
+
+  return { timetable, assignments, studyMaterials };
+}
+
 export const INITIAL_DATA = {
   users: [
     {
@@ -1291,7 +2187,10 @@ export const INITIAL_DATA = {
     },
   ],
 
-  timetable: [
+  ...buildExpandedAcademicRecords({
+    students: BUILT_IN_STUDENTS,
+    sampleSubFn: sampleSub,
+    starterTimetable: [
     // Starter slots (TT-01 .. TT-15) enriched with course/semester/batch
     { id: 'TT-01', day: 'Monday', time: '09:00 AM - 10:00 AM', code: 'CS501', subject: 'Data Structures & Algorithms', room: 'LH-301', faculty: 'Dr. Meera Krishnan', facultyId: 'FAC-001', department: 'Computer Science', targetCourse: 'B.Tech Computer Science', semester: 5, batch: 'odd', type: 'Lecture' },
     { id: 'TT-02', day: 'Monday', time: '10:15 AM - 11:15 AM', code: 'CS502', subject: 'Operating Systems', room: 'LH-301', faculty: 'Prof. Rajesh Mehta', facultyId: 'FAC-201', department: 'Computer Science', targetCourse: 'B.Tech Computer Science', semester: 5, batch: 'odd', type: 'Lecture' },
@@ -1339,7 +2238,7 @@ export const INITIAL_DATA = {
     { id: 'TT-42', day: 'Saturday', time: '11:15 AM - 12:45 PM', code: 'DC301', subject: 'Surveying & AutoCAD Drafting', room: 'CAD-Studio-C', faculty: 'Dr. Vivek Joshi', facultyId: 'FAC-014', department: 'Civil Engineering', targetCourse: 'Diploma Civil Engineering', semester: 3, batch: 'odd', type: 'Workshop' },
   ],
 
-  assignments: [
+    starterAssignments: [
     {
       id: 'ASG-01',
       title: 'AVL Tree Rotations & Dijkstra Shortest Path Implementation',
@@ -1797,7 +2696,7 @@ export const INITIAL_DATA = {
     },
   ],
 
-  studyMaterials: [
+    starterStudyMaterials: [
     {
       id: 'MAT-01',
       subject: 'Data Structures & Algorithms',
@@ -2087,6 +2986,7 @@ export const INITIAL_DATA = {
         'Prism constant calibration, whole-circle bearing reduction, Bowditch closing error adjustment, and DXF contour layer standards.',
     },
   ],
+  }),
 
   buses: [
     {
