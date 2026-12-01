@@ -5,7 +5,9 @@
   "description": "Express + Mongoose backend for SmartCampus University ERP",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "seed": "node seedStudents.js",
+    "seed:reset": "node seedStudents.js --reset"
   },
   "dependencies": {
     "cors": "^2.8.5",

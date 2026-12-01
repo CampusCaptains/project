@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Save, Users } from 'lucide-react';
 import { departmentsMatch, useCampus } from '../context/CampusContext';
+import {
+  CascadeFilterBar,
+  SortBar,
+  sortRows,
+  useCascadeFilter,
+  useTableSort,
+} from '../components/CascadeFilterBar';
+import { ACADEMIC_DEPARTMENTS, inferSemester } from '../utils/academicStructure';
 
 const DEFAULT_SUBJECTS = [
   { code: 'CS501', name: 'Data Structures & Algorithms', department: 'Computer Science' },
@@ -15,11 +23,29 @@ export default function AttendancePage() {
     data,
     activeRole,
     activeStudent,
+    facultyDepartments,
     facultySubjects,
     visibleStudents,
     backendConnected,
     markBulkAttendance,
   } = useCampus();
+
+  const isStaff = activeRole === 'faculty' || activeRole === 'admin';
+
+  const allowedDepts = useMemo(() => {
+    if (activeRole === 'faculty' && facultyDepartments.length > 0) {
+      return facultyDepartments;
+    }
+    return ACADEMIC_DEPARTMENTS;
+  }, [activeRole, facultyDepartments]);
+
+  const cascade = useCascadeFilter(activeRole === 'faculty' ? allowedDepts : []);
+  const { sortKey, sortDir, toggleSort } = useTableSort('roll', 'asc');
+  const {
+    sortKey: studentSortKey,
+    sortDir: studentSortDir,
+    toggleSort: toggleStudentSort,
+  } = useTableSort('percentage', 'asc');
 
   const availableSubjects = useMemo(() => {
     if (activeRole === 'faculty' && facultySubjects.length > 0) {
@@ -51,8 +77,13 @@ export default function AttendancePage() {
         });
       }
     });
-    return Array.from(map.values());
-  }, [activeRole, facultySubjects, data.faculty, data.timetable]);
+    const all = Array.from(map.values());
+    if (cascade.dept !== 'All') {
+      const deptFiltered = all.filter((s) => departmentsMatch(s.department, cascade.dept));
+      if (deptFiltered.length > 0) return deptFiltered;
+    }
+    return all;
+  }, [activeRole, facultySubjects, data.faculty, data.timetable, cascade.dept]);
 
   const [selectedSubject, setSelectedSubject] = useState(
     () => availableSubjects[0]?.code || 'CS501'
@@ -73,24 +104,38 @@ export default function AttendancePage() {
   );
 
   const rosterStudents = useMemo(() => {
-    if (!selectedSubjectObj?.department) return visibleStudents;
-    const deptMatches = visibleStudents.filter((s) =>
-      departmentsMatch(s.department, selectedSubjectObj.department)
-    );
-    return deptMatches.length > 0 ? deptMatches : visibleStudents;
-  }, [visibleStudents, selectedSubjectObj]);
+    let base;
+    if (cascade.isActive) {
+      base = visibleStudents.filter((s) => cascade.filterStudent(s));
+    } else if (!selectedSubjectObj?.department) {
+      base = visibleStudents;
+    } else {
+      const deptMatches = visibleStudents.filter((s) =>
+        departmentsMatch(s.department, selectedSubjectObj.department)
+      );
+      base = deptMatches.length > 0 ? deptMatches : visibleStudents;
+    }
+    return sortRows(base, sortKey, sortDir, (student, key) => {
+      if (key === 'semester') return inferSemester(student) ?? 0;
+      if (key === 'percentage') {
+        const subjStats = (student.attendance || []).find((a) => a.code === selectedSubject);
+        return subjStats ? Number(subjStats.percentage ?? 0) : -1;
+      }
+      return student?.[key];
+    });
+  }, [visibleStudents, selectedSubjectObj, cascade, sortKey, sortDir, selectedSubject]);
 
   const [records, setRecords] = useState({});
   const [savedMessage, setSavedMessage] = useState('');
 
-  const isStaff = activeRole === 'faculty' || activeRole === 'admin';
-
   const toggleStatus = (studentId, status) => {
+    if (!isStaff) return;
     setRecords((prev) => ({ ...prev, [studentId]: status }));
     setSavedMessage('');
   };
 
   const markAll = (status) => {
+    if (!isStaff) return;
     const next = {};
     rosterStudents.forEach((s) => {
       next[s.id] = status;
@@ -100,6 +145,7 @@ export default function AttendancePage() {
   };
 
   const handleSaveAttendance = () => {
+    if (!isStaff) return;
     const payload = {};
     rosterStudents.forEach((s) => {
       payload[s.id] = records[s.id] || 'Present';
@@ -120,21 +166,33 @@ export default function AttendancePage() {
   };
 
   if (!isStaff) {
-    const courses = activeStudent?.attendance || [];
+    const courses = sortRows(activeStudent?.attendance || [], studentSortKey, studentSortDir);
     return (
       <div className="space-y-6">
-        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:flex-row sm:items-center">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">
-              My Subject-Wise Attendance
-            </h2>
-            <p className="text-xs text-slate-500">
-              {activeStudent?.name} ({activeStudent?.roll}) • {activeStudent?.department} • Minimum 75% required
-            </p>
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">
+                My Subject-Wise Attendance
+              </h2>
+              <p className="text-xs text-slate-500">
+                {activeStudent?.name} ({activeStudent?.roll}) • {activeStudent?.department} • Minimum 75% required
+              </p>
+            </div>
+            <span className="rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700">
+              {activeStudent?.courseSemester || `Semester ${activeStudent?.semester}`}
+            </span>
           </div>
-          <span className="rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700">
-            {activeStudent?.courseSemester || `Semester ${activeStudent?.semester}`}
-          </span>
+          <SortBar
+            options={[
+              { key: 'percentage', label: 'Attendance %' },
+              { key: 'code', label: 'Course Code' },
+              { key: 'subject', label: 'Subject' },
+            ]}
+            sortKey={studentSortKey}
+            sortDir={studentSortDir}
+            onToggle={toggleStudentSort}
+          />
         </div>
 
         <div className="grid gap-4 md:grid-cols-2">
@@ -225,47 +283,71 @@ export default function AttendancePage() {
   // Faculty / Admin Attendance Marker
   return (
     <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:flex-row sm:items-center">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">Mark Today&apos;s Attendance</h2>
-          <p className="text-xs text-slate-500">
-            Toggle Present / Absent per student and save to persist updated percentages
-          </p>
+      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">Mark Today&apos;s Attendance</h2>
+            <p className="text-xs text-slate-500">
+              Toggle Present / Absent per student and save to persist updated percentages
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <select
+              value={selectedSubject}
+              onChange={(e) => {
+                setSelectedSubject(e.target.value);
+                setSavedMessage('');
+              }}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
+            >
+              {availableSubjects.map((subj) => (
+                <option key={subj.code} value={subj.code}>
+                  {subj.code} — {subj.name}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => markAll('Present')}
+              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              All Present
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSaveAttendance}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
+            >
+              <Save className="h-3.5 w-3.5" />
+              Save Attendance
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <select
-            value={selectedSubject}
-            onChange={(e) => {
-              setSelectedSubject(e.target.value);
-              setSavedMessage('');
-            }}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
-          >
-            {availableSubjects.map((subj) => (
-              <option key={subj.code} value={subj.code}>
-                {subj.code} — {subj.name}
-              </option>
-            ))}
-          </select>
+        <CascadeFilterBar
+          filterState={cascade}
+          depts={allowedDepts}
+          showCourse
+          showSemester
+          recordCount={rosterStudents.length}
+          recordLabel="student"
+        />
 
-          <button
-            type="button"
-            onClick={() => markAll('Present')}
-            className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            All Present
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSaveAttendance}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
-          >
-            <Save className="h-3.5 w-3.5" />
-            Save Attendance
-          </button>
-        </div>
+        <SortBar
+          options={[
+            { key: 'roll', label: 'Roll No.' },
+            { key: 'name', label: 'Name' },
+            { key: 'department', label: 'Department' },
+            { key: 'semester', label: 'Semester' },
+            { key: 'percentage', label: 'Attendance %' },
+          ]}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onToggle={toggleSort}
+        />
       </div>
 
       {savedMessage && (
@@ -345,6 +427,11 @@ export default function AttendancePage() {
               </div>
             );
           })}
+          {rosterStudents.length === 0 && (
+            <div className="p-10 text-center text-sm text-slate-500">
+              No students match the selected department, course, or semester filter.
+            </div>
+          )}
         </div>
       </div>
     </div>

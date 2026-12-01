@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Bus, Clock, MapPin, Phone, Search, Users } from 'lucide-react';
+import { Bus, Clock, Lock, MapPin, Phone, Search, Users } from 'lucide-react';
 import { useCampus } from '../context/CampusContext';
 
 const STATUSES = ['On Route', 'Arrived', 'Delayed'];
@@ -10,6 +10,22 @@ export default function TransportPage({ globalSearch = '' }) {
 
   const isAdmin = activeRole === 'admin';
   const query = (stopSearch || globalSearch).trim().toLowerCase();
+
+  if (activeRole === 'faculty') {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-2xs">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+          <Lock className="h-5 w-5" />
+        </div>
+        <h2 className="mt-4 font-heading text-base font-bold text-slate-900">
+          Transport Management Restricted
+        </h2>
+        <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
+          Bus route operations and live shuttle controls are accessible only to Administrators and commuting Students.
+        </p>
+      </div>
+    );
+  }
 
   const filteredBuses = useMemo(() => {
     if (!query) return data.buses;

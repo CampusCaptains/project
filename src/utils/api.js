@@ -32,9 +32,21 @@ async function apiRequest(path, { method = 'GET', body, timeoutMs = 6000 } = {})
   }
 }
 
+function buildQueryString(params = {}) {
+  const entries = Object.entries(params).filter(
+    ([, val]) => val !== undefined && val !== null && val !== ''
+  );
+  if (entries.length === 0) return '';
+  const qs = new URLSearchParams(entries.map(([k, v]) => [k, String(v)])).toString();
+  return qs ? `?${qs}` : '';
+}
+
 export const campusApi = {
   checkHealth: () => apiRequest('/api/health', { timeoutMs: 4000 }),
-  fetchBootstrap: () => apiRequest('/api/bootstrap', { timeoutMs: 8000 }),
+  fetchBootstrap: (params = {}) =>
+    apiRequest(`/api/bootstrap${buildQueryString(params)}`, { timeoutMs: 8000 }),
+  fetchResource: (resource, params = {}) =>
+    apiRequest(`/api/${resource}${buildQueryString(params)}`, { timeoutMs: 8000 }),
   resetDemo: () => apiRequest('/api/reset-demo', { method: 'POST', timeoutMs: 8000 }),
 
   login: (loginId, password) =>
@@ -59,6 +71,39 @@ export const campusApi = {
   rejectUser: (userId) =>
     apiRequest(`/api/auth/users/${encodeURIComponent(userId)}/reject`, {
       method: 'POST',
+    }),
+
+  updateUserCredentials: (userId, payload) =>
+    apiRequest(`/api/auth/users/${encodeURIComponent(userId)}/credentials`, {
+      method: 'PATCH',
+      body: payload,
+      timeoutMs: 10000,
+    }),
+
+  seedStudents: (mode = 'upsert') =>
+    apiRequest('/api/admin/seed-students', {
+      method: 'POST',
+      body: { mode },
+      timeoutMs: 30000,
+    }),
+
+  semesterRollover: (payload = {}) =>
+    apiRequest('/api/admin/semester-rollover', {
+      method: 'POST',
+      body: payload,
+      timeoutMs: 25000,
+    }),
+
+  undoSemesterRollover: () =>
+    apiRequest('/api/admin/semester-rollover/undo', {
+      method: 'POST',
+      timeoutMs: 25000,
+    }),
+
+  resetSemesterRollover: () =>
+    apiRequest('/api/admin/semester-rollover/reset', {
+      method: 'POST',
+      timeoutMs: 25000,
     }),
 
   submitAssignment: (assignmentId, payload) =>

@@ -1,6 +1,6 @@
 import { LogOut, Menu, RotateCcw, Search, ShieldAlert, Sparkles } from 'lucide-react';
 import { useCampus } from '../context/CampusContext';
-import { NAV_ITEMS } from './Sidebar';
+import { getNavLabel } from './Sidebar';
 
 export default function Navbar({
   activePage,
@@ -11,6 +11,7 @@ export default function Navbar({
   onNavigate,
 }) {
   const {
+    academicTerm,
     currentUser,
     activeRole,
     pendingUsers,
@@ -19,7 +20,13 @@ export default function Navbar({
     logout,
     resetDemoData,
   } = useCampus();
-  const currentNav = NAV_ITEMS.find((item) => item.id === activePage);
+  const currentLabel = getNavLabel(activePage, activeRole);
+  const searchPlaceholder =
+    activeRole === 'student'
+      ? 'Quick search notes, assignments, notices...'
+      : activeRole === 'faculty'
+      ? 'Quick search dept students, notes, notices...'
+      : 'Quick search students, faculty, notices...';
 
   const roleBadgeClass =
     activeRole === 'admin'
@@ -42,10 +49,10 @@ export default function Navbar({
         </button>
         <div className="min-w-0">
           <h1 className="truncate text-base font-semibold text-slate-900 sm:text-lg">
-            {currentNav?.label || 'Dashboard Overview'}
+            {currentLabel}
           </h1>
           <p className="hidden text-xs text-slate-500 sm:block">
-            Academic Year 2026–27 • Odd Semester
+            Academic Year 2026–27 • {academicTerm || 'Odd Semester'}
           </p>
         </div>
       </div>
@@ -58,7 +65,7 @@ export default function Navbar({
             type="text"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Quick search students, faculty, notices..."
+            placeholder={searchPlaceholder}
             className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-9 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-100 focus:outline-none"
           />
         </div>

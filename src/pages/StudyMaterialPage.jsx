@@ -17,6 +17,14 @@ import {
   useCampus,
 } from '../context/CampusContext';
 import { downloadBase64File, readFileAsBase64 } from '../utils/fileHelpers';
+import {
+  CascadeFilterBar,
+  SortBar,
+  sortRows,
+  useCascadeFilter,
+  useTableSort,
+} from '../components/CascadeFilterBar';
+import { ACADEMIC_DEPARTMENTS, inferSemester } from '../utils/academicStructure';
 
 const CATEGORIES = ['All', 'Unit Notes', 'Test Result', 'Question Bank', 'Lab Manual'];
 
@@ -57,6 +65,16 @@ export default function StudyMaterialPage({ globalSearch = '', onAskAIWithNote }
   const canManage = activeRole === 'faculty' || activeRole === 'admin';
   const isStudent = activeRole === 'student';
   const query = globalSearch.trim().toLowerCase();
+
+  const allowedDepts = useMemo(() => {
+    if (activeRole === 'faculty' && facultyDepartments.length > 0) {
+      return facultyDepartments;
+    }
+    return ACADEMIC_DEPARTMENTS;
+  }, [activeRole, facultyDepartments]);
+
+  const cascade = useCascadeFilter(activeRole === 'faculty' ? allowedDepts : []);
+  const { sortKey, sortDir, toggleSort } = useTableSort('updatedAt', 'desc');
 
   // Role-isolated materials list
   const roleScopedMaterials = useMemo(() => {
@@ -103,7 +121,8 @@ export default function StudyMaterialPage({ globalSearch = '', onAskAIWithNote }
   }, [roleScopedMaterials]);
 
   const filtered = useMemo(() => {
-    return roleScopedMaterials.filter((mat) => {
+    const matched = roleScopedMaterials.filter((mat) => {
+      if (!isStudent && !cascade.filterAcademicItem(mat)) return false;
       const matCategory = mat.category || mat.type || 'Unit Notes';
       const matchesSubj = subjectFilter === 'All' || mat.subject === subjectFilter;
       const matchesCat =
@@ -116,13 +135,19 @@ export default function StudyMaterialPage({ globalSearch = '', onAskAIWithNote }
         (mat.fileName || '').toLowerCase().includes(query);
       return matchesSubj && matchesCat && matchesQuery;
     });
-  }, [roleScopedMaterials, subjectFilter, categoryFilter, query]);
+    return sortRows(matched, sortKey, sortDir, (mat, key) => {
+      if (key === 'semester') return inferSemester(mat) ?? 0;
+      if (key === 'category') return mat.category || mat.type || 'Unit Notes';
+      return mat?.[key];
+    });
+  }, [roleScopedMaterials, isStudent, cascade, subjectFilter, categoryFilter, query, sortKey, sortDir]);
 
   const toggleExpand = (id) => {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const openModal = () => {
+    if (!canManage) return;
     const first = facultySubjects[0];
     setForm({
       subject: first?.subjectName || 'Data Structures & Algorithms',
@@ -198,54 +223,81 @@ export default function StudyMaterialPage({ globalSearch = '', onAskAIWithNote }
   return (
     <div className="space-y-6">
       {/* Header & Filters */}
-      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:flex-row sm:items-center">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">
-            Study Material, Syllabi &amp; Test Results
-          </h2>
-          <p className="text-xs text-slate-500">
-            {isStudent
-              ? `Department materials for ${activeStudent?.department || 'your department'} • Download files or ask AI Copilot`
-              : 'Upload Unit Notes, Test Results, Question Banks, and Lab Manuals (up to 4 MB)'}
-          </p>
-        </div>
+      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">
+              Study Material, Syllabi &amp; Test Results
+            </h2>
+            <p className="text-xs text-slate-500">
+              {isStudent
+                ? `Department materials for ${activeStudent?.department || 'your department'} • Download files or ask AI Copilot`
+                : 'Upload Unit Notes, Test Results, Question Banks, and Lab Manuals (up to 4 MB)'}
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
-          >
-            {CATEGORIES.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat === 'All' ? 'All Categories' : cat}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={subjectFilter}
-            onChange={(e) => setSubjectFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
-          >
-            {subjects.map((sub) => (
-              <option key={sub} value={sub}>
-                {sub}
-              </option>
-            ))}
-          </select>
-
-          {canManage && (
-            <button
-              type="button"
-              onClick={openModal}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
             >
-              <Plus className="h-4 w-4" />
-              Upload Note / Result
-            </button>
-          )}
+              {CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat === 'All' ? 'All Categories' : cat}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={subjectFilter}
+              onChange={(e) => setSubjectFilter(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
+            >
+              {subjects.map((sub) => (
+                <option key={sub} value={sub}>
+                  {sub}
+                </option>
+              ))}
+            </select>
+
+            {canManage && (
+              <button
+                type="button"
+                onClick={openModal}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
+              >
+                <Plus className="h-4 w-4" />
+                Upload Note / Result
+              </button>
+            )}
+          </div>
         </div>
+
+        {!isStudent && (
+          <CascadeFilterBar
+            filterState={cascade}
+            depts={allowedDepts}
+            showCourse
+            showSemester
+            recordCount={filtered.length}
+            recordLabel="material"
+          />
+        )}
+
+        <SortBar
+          options={[
+            { key: 'updatedAt', label: 'Updated' },
+            { key: 'subject', label: 'Subject' },
+            { key: 'unit', label: 'Topic / Unit' },
+            { key: 'department', label: 'Department' },
+            { key: 'semester', label: 'Semester' },
+            { key: 'category', label: 'Category' },
+          ]}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onToggle={toggleSort}
+        />
       </div>
 
       {/* Materials List */}

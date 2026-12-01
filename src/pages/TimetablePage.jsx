@@ -1,6 +1,32 @@
 import { useMemo, useState } from 'react';
-import { Clock, MapPin, Pencil, Plus, Trash2, User, X } from 'lucide-react';
-import { CAMPUS_DEPARTMENTS, departmentsMatch, useCampus } from '../context/CampusContext';
+import { AlertTriangle, Clock, MapPin, Pencil, Plus, Trash2, User, X } from 'lucide-react';
+import { departmentsMatch, useCampus } from '../context/CampusContext';
+import {
+  CascadeFilterBar,
+  SortBar,
+  sortRows,
+  useCascadeFilter,
+  useTableSort,
+} from '../components/CascadeFilterBar';
+import {
+  ACADEMIC_DEPARTMENTS,
+  getCoursesForDept,
+  getSemestersForCourse,
+  inferCourse,
+  inferSemester,
+} from '../utils/academicStructure';
+import { detectTimetableConflicts } from '../utils/timetableConflicts';
+
+function parseSlotStartMinutes(timeStr = '') {
+  const m = String(timeStr).match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+  if (!m) return 0;
+  let hours = Number(m[1]);
+  const mins = Number(m[2]);
+  const meridiem = (m[3] || '').toUpperCase();
+  if (meridiem === 'PM' && hours < 12) hours += 12;
+  if (meridiem === 'AM' && hours === 12) hours = 0;
+  return hours * 60 + mins;
+}
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const TYPES = ['Lecture', 'Lab', 'Tutorial', 'Workshop'];
@@ -19,9 +45,20 @@ export default function TimetablePage() {
   } = useCampus();
 
   const [selectedDay, setSelectedDay] = useState('Monday');
-  const [deptFilter, setDeptFilter] = useState('All');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingSlot, setEditingSlot] = useState(null);
+
+  const isAdmin = activeRole === 'admin';
+  const isFaculty = activeRole === 'faculty';
+  const isStudent = activeRole === 'student';
+
+  const allowedDepts = useMemo(() => {
+    if (isFaculty && facultyDepartments.length > 0) return facultyDepartments;
+    return ACADEMIC_DEPARTMENTS;
+  }, [isFaculty, facultyDepartments]);
+
+  const cascade = useCascadeFilter(isFaculty ? allowedDepts : []);
+  const { sortKey, sortDir, toggleSort } = useTableSort('time', 'asc');
 
   const [form, setForm] = useState({
     day: 'Monday',
@@ -30,46 +67,74 @@ export default function TimetablePage() {
     subject: '',
     room: 'LH-301',
     faculty: 'Dr. Meera Krishnan',
-    department: 'Computer Science',
+    department: ACADEMIC_DEPARTMENTS[0],
+    targetCourse: getCoursesForDept(ACADEMIC_DEPARTMENTS[0])[0] || 'B.Tech Computer Science',
+    semester: 5,
+    batch: '',
     type: 'Lecture',
   });
-
-  const isAdmin = activeRole === 'admin';
+  const [allowOverride, setAllowOverride] = useState(false);
+  const [overrideReason, setOverrideReason] = useState('');
+  const [submitError, setSubmitError] = useState('');
+  const [savingSlot, setSavingSlot] = useState(false);
 
   const roleScopedSlots = useMemo(() => {
     const allSlots = data.timetable || [];
-    if (activeRole === 'student') {
+    if (isStudent) {
       return allSlots.filter(
         (slot) =>
           !slot.department || departmentsMatch(slot.department, activeStudent?.department)
       );
     }
-    if (activeRole === 'faculty') {
-      return allSlots.filter(
-        (slot) =>
-          slot.facultyId === currentFaculty?.id ||
-          slot.faculty === currentUser?.name ||
-          facultyDepartments.some((d) => departmentsMatch(slot.department, d))
-      );
-    }
-    if (deptFilter === 'All') return allSlots;
-    return allSlots.filter((slot) => departmentsMatch(slot.department, deptFilter));
+    const baseSlots = isFaculty
+      ? allSlots.filter(
+          (slot) =>
+            slot.facultyId === currentFaculty?.id ||
+            slot.faculty === currentUser?.name ||
+            facultyDepartments.some((d) => departmentsMatch(slot.department, d))
+        )
+      : allSlots;
+    return baseSlots.filter((slot) => cascade.filterAcademicItem(slot));
   }, [
     data.timetable,
-    activeRole,
+    isStudent,
+    isFaculty,
     activeStudent?.department,
     currentFaculty?.id,
     currentUser?.name,
     facultyDepartments,
-    deptFilter,
+    cascade,
   ]);
 
-  const daySlots = useMemo(
-    () => roleScopedSlots.filter((slot) => slot.day === selectedDay),
-    [roleScopedSlots, selectedDay]
-  );
+  const daySlots = useMemo(() => {
+    const matched = roleScopedSlots.filter((slot) => slot.day === selectedDay);
+    return sortRows(matched, sortKey, sortDir, (slot, key) => {
+      if (key === 'time') return parseSlotStartMinutes(slot.time);
+      if (key === 'semester') return inferSemester(slot) ?? 0;
+      return slot?.[key];
+    });
+  }, [roleScopedSlots, selectedDay, sortKey, sortDir]);
+
+  const detectedConflicts = useMemo(() => {
+    if (!modalOpen) return [];
+    return detectTimetableConflicts(
+      { ...form, semester: Number(form.semester) || 5 },
+      data.timetable || [],
+      editingSlot?.id || null
+    );
+  }, [modalOpen, form, data.timetable, editingSlot?.id]);
 
   const openAddModal = () => {
+    if (!isAdmin) return;
+    const initDept = cascade.dept !== 'All' ? cascade.dept : ACADEMIC_DEPARTMENTS[0];
+    const initCourse =
+      cascade.course !== 'All'
+        ? cascade.course
+        : getCoursesForDept(initDept)[0] || 'B.Tech Computer Science';
+    const initSem =
+      cascade.semester !== 'All'
+        ? Number(cascade.semester)
+        : getSemestersForCourse(initCourse)[0] || 5;
     setEditingSlot(null);
     setForm({
       day: selectedDay,
@@ -78,28 +143,86 @@ export default function TimetablePage() {
       subject: '',
       room: 'LH-301',
       faculty: 'Dr. Meera Krishnan',
-      department: deptFilter !== 'All' ? deptFilter : 'Computer Science',
+      department: initDept,
+      targetCourse: initCourse,
+      semester: initSem,
+      batch: '',
       type: 'Lecture',
     });
+    setAllowOverride(false);
+    setOverrideReason('');
+    setSubmitError('');
     setModalOpen(true);
   };
 
   const openEditModal = (slot) => {
+    if (!isAdmin) return;
+    const resolvedDept = slot.department || ACADEMIC_DEPARTMENTS[0];
+    const resolvedCourse =
+      slot.targetCourse ||
+      inferCourse('', resolvedDept, slot.code || '') ||
+      getCoursesForDept(resolvedDept)[0] ||
+      '';
+    const validSems = getSemestersForCourse(resolvedCourse);
+    const inferredSem = inferSemester(slot);
+    const resolvedSem =
+      inferredSem && validSems.includes(inferredSem)
+        ? inferredSem
+        : validSems[0] || 5;
     setEditingSlot(slot);
-    setForm({ ...slot });
+    setForm({
+      ...slot,
+      department: resolvedDept,
+      targetCourse: resolvedCourse,
+      semester: resolvedSem,
+      batch: slot.batch || '',
+    });
+    setAllowOverride(Boolean(slot.hasConflictOverride));
+    setOverrideReason(slot.overrideReason || '');
+    setSubmitError('');
     setModalOpen(true);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!isAdmin) return;
     if (!form.subject.trim() || !form.time.trim()) return;
-    if (editingSlot) {
-      updateTimetableSlot(editingSlot.id, form);
-    } else {
-      addTimetableSlot(form);
+    setSubmitError('');
+
+    if (detectedConflicts.length > 0) {
+      if (!allowOverride) {
+        setSubmitError(
+          'Scheduling conflict detected. Resolve the overlap or enable conflict override with a reason.'
+        );
+        return;
+      }
+      if (!overrideReason.trim()) {
+        setSubmitError('Please enter an explicit reason before overriding a timetable conflict.');
+        return;
+      }
     }
-    setSelectedDay(form.day);
-    setModalOpen(false);
+
+    const payload = {
+      ...form,
+      semester: Number(form.semester) || 5,
+      allowOverride,
+      overrideReason: overrideReason.trim(),
+    };
+
+    setSavingSlot(true);
+    try {
+      const res = editingSlot
+        ? await updateTimetableSlot(editingSlot.id, payload)
+        : await addTimetableSlot(payload);
+      if (res && res.ok === false) {
+        setSubmitError(res.message || 'Could not save timetable slot due to conflict.');
+        return;
+      }
+      setSelectedDay(form.day);
+      setModalOpen(false);
+    } finally {
+      setSavingSlot(false);
+    }
   };
 
   const typeBadge = (type) => {
@@ -112,50 +235,47 @@ export default function TimetablePage() {
   return (
     <div className="space-y-6">
       {/* Header & Day Switcher */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <h2 className="text-lg font-bold text-slate-900">Weekly Timetable</h2>
             <p className="text-xs text-slate-500">
-              {activeRole === 'student'
+              {isStudent
                 ? `${activeStudent?.courseSemester || activeStudent?.department || 'Department'} class schedule`
-                : activeRole === 'faculty'
+                : isFaculty
                 ? `Your assigned lecture slots & ${facultyDepartments.join(', ') || 'department'} schedule`
                 : 'Monday–Saturday campus class schedule across departments'}
             </p>
           </div>
           {isAdmin ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={deptFilter}
-                onChange={(e) => setDeptFilter(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
-              >
-                <option value="All">All Departments</option>
-                {CAMPUS_DEPARTMENTS.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={openAddModal}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
-              >
-                <Plus className="h-4 w-4" />
-                Add Time Slot
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
+            >
+              <Plus className="h-4 w-4" />
+              Add Time Slot
+            </button>
           ) : (
             <span className="rounded-xl bg-slate-100 px-3 py-1.5 text-[11px] font-medium text-slate-500">
-              Synced live from MongoDB
+              Read-only schedule view
             </span>
           )}
         </div>
 
+        {!isStudent && (
+          <CascadeFilterBar
+            filterState={cascade}
+            depts={allowedDepts}
+            showCourse
+            showSemester
+            recordCount={daySlots.length}
+            recordLabel="slot"
+          />
+        )}
+
         {/* Day Tabs */}
-        <div className="mt-5 flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2">
           {DAYS.map((day) => {
             const count = roleScopedSlots.filter((s) => s.day === day).length;
             const active = selectedDay === day;
@@ -182,6 +302,20 @@ export default function TimetablePage() {
             );
           })}
         </div>
+
+        <SortBar
+          options={[
+            { key: 'time', label: 'Time' },
+            { key: 'subject', label: 'Subject' },
+            { key: 'code', label: 'Code' },
+            { key: 'department', label: 'Department' },
+            { key: 'semester', label: 'Semester' },
+            { key: 'type', label: 'Type' },
+          ]}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onToggle={toggleSort}
+        />
       </div>
 
       {/* Selected Day Schedule Grid */}
@@ -193,13 +327,28 @@ export default function TimetablePage() {
           >
             <div>
               <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${typeBadge(
-                    slot.type
-                  )}`}
-                >
-                  {slot.type}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${typeBadge(
+                      slot.type
+                    )}`}
+                  >
+                    {slot.type}
+                  </span>
+                  {slot.batch && (
+                    <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                      {slot.batch === 'odd' ? 'Batch A' : slot.batch === 'even' ? 'Batch B' : slot.batch}
+                    </span>
+                  )}
+                  {slot.hasConflictOverride && (
+                    <span
+                      title={slot.overrideReason || 'Scheduled with conflict override'}
+                      className="rounded-lg bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-amber-200"
+                    >
+                      Override
+                    </span>
+                  )}
+                </div>
                 <span className="font-mono text-xs font-semibold text-slate-400">
                   {slot.code}
                 </span>
@@ -220,6 +369,11 @@ export default function TimetablePage() {
                   <User className="h-3.5 w-3.5 text-slate-400" />
                   <span>{slot.faculty}</span>
                 </p>
+                {slot.hasConflictOverride && slot.overrideReason && (
+                  <p className="rounded-lg bg-amber-50/70 px-2 py-1 text-[11px] text-amber-800">
+                    Override note: {slot.overrideReason}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -254,9 +408,9 @@ export default function TimetablePage() {
       )}
 
       {/* Add / Edit Modal */}
-      {modalOpen && (
+      {modalOpen && isAdmin && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">
                 {editingSlot ? 'Edit Timetable Slot' : 'Add Timetable Slot'}
@@ -269,6 +423,12 @@ export default function TimetablePage() {
                 <X className="h-5 w-5" />
               </button>
             </div>
+
+            {submitError && (
+              <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                {submitError}
+              </div>
+            )}
 
             <form onSubmit={handleSubmit} className="space-y-3.5">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -344,6 +504,7 @@ export default function TimetablePage() {
                     type="text"
                     value={form.time}
                     onChange={(e) => setForm({ ...form, time: e.target.value })}
+                    placeholder="09:00 AM - 10:00 AM"
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
@@ -379,11 +540,23 @@ export default function TimetablePage() {
                     Department
                   </label>
                   <select
-                    value={form.department || 'Computer Science'}
-                    onChange={(e) => setForm({ ...form, department: e.target.value })}
+                    value={form.department || ACADEMIC_DEPARTMENTS[0]}
+                    onChange={(e) => {
+                      const nextDept = e.target.value;
+                      const nextCourse = getCoursesForDept(nextDept)[0] || '';
+                      const nextSems = getSemestersForCourse(nextCourse);
+                      setForm({
+                        ...form,
+                        department: nextDept,
+                        targetCourse: nextCourse,
+                        semester: nextSems.includes(Number(form.semester))
+                          ? form.semester
+                          : nextSems[0] || 1,
+                      });
+                    }}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   >
-                    {CAMPUS_DEPARTMENTS.map((d) => (
+                    {ACADEMIC_DEPARTMENTS.map((d) => (
                       <option key={d} value={d}>
                         {d}
                       </option>
@@ -391,6 +564,117 @@ export default function TimetablePage() {
                   </select>
                 </div>
               </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Course
+                  </label>
+                  <select
+                    value={form.targetCourse || ''}
+                    onChange={(e) => {
+                      const nextCourse = e.target.value;
+                      const nextSems = getSemestersForCourse(nextCourse);
+                      setForm({
+                        ...form,
+                        targetCourse: nextCourse,
+                        semester: nextSems.includes(Number(form.semester)) ? form.semester : nextSems[0] || 1,
+                      });
+                    }}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  >
+                    {getCoursesForDept(form.department).map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Semester
+                  </label>
+                  <select
+                    value={String(form.semester || 5)}
+                    onChange={(e) => setForm({ ...form, semester: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  >
+                    {getSemestersForCourse(form.targetCourse).map((s) => (
+                      <option key={s} value={String(s)}>
+                        Semester {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Batch
+                  </label>
+                  <select
+                    value={form.batch || ''}
+                    onChange={(e) => setForm({ ...form, batch: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="">All Batches</option>
+                    <option value="odd">Batch A (Odd)</option>
+                    <option value="even">Batch B (Even)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Live Overlap / Conflict Warning & Override Controls */}
+              {detectedConflicts.length > 0 && (
+                <div className="space-y-2.5 rounded-xl border border-amber-300 bg-amber-50/90 p-3.5 text-xs">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                    <div>
+                      <p className="font-bold text-amber-950">
+                        {detectedConflicts.length} Scheduling Conflict{detectedConflicts.length > 1 ? 's' : ''} Detected
+                      </p>
+                      <ul className="mt-1.5 space-y-1 text-[11px] text-amber-900">
+                        {detectedConflicts.map((c) => (
+                          <li key={c.slotId} className="rounded-lg bg-white/70 px-2.5 py-1.5">
+                            <span className="font-semibold">
+                              [{c.time}] {c.code} · {c.subject}
+                            </span>
+                            {c.reasons.map((r, rIdx) => (
+                              <span key={rIdx} className="block text-rose-700">
+                                • {r.type}: {r.detail}
+                              </span>
+                            ))}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  <label className="flex cursor-pointer items-center gap-2 border-t border-amber-200 pt-2 font-semibold text-amber-950">
+                    <input
+                      type="checkbox"
+                      checked={allowOverride}
+                      onChange={(e) => setAllowOverride(e.target.checked)}
+                      className="rounded border-amber-400 text-amber-600"
+                    />
+                    <span>Override conflict &amp; schedule anyway</span>
+                  </label>
+
+                  {allowOverride && (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-amber-900">
+                        Override Reason *
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        value={overrideReason}
+                        onChange={(e) => setOverrideReason(e.target.value)}
+                        placeholder="e.g. Combined guest seminar / temporary room swap"
+                        className="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs focus:border-amber-500 focus:outline-none"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
@@ -402,9 +686,16 @@ export default function TimetablePage() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                  disabled={savingSlot || (detectedConflicts.length > 0 && (!allowOverride || !overrideReason.trim()))}
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {editingSlot ? 'Update Slot' : 'Add Slot'}
+                  {savingSlot
+                    ? 'Saving...'
+                    : detectedConflicts.length > 0 && allowOverride
+                    ? 'Override & Save Slot'
+                    : editingSlot
+                    ? 'Update Slot'
+                    : 'Add Slot'}
                 </button>
               </div>
             </form>
