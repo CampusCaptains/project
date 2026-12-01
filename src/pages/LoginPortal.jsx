@@ -258,11 +258,19 @@ export default function LoginPortal({ onNavigate }) {
 
   const handleRegister = async (e) => {
     e.preventDefault();
+    const trimmedEmail = regEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setRegResult({
+        ok: false,
+        message: 'Please enter a valid personal email address (e.g. ananya.rao@gmail.com).',
+      });
+      return;
+    }
     setRegLoading(true);
     try {
       const res = await registerNewAccount({
         name: regName,
-        email: regEmail,
+        email: trimmedEmail,
         password: regPassword,
         role: regRole,
         department: regDepartment,
@@ -472,7 +480,7 @@ export default function LoginPortal({ onNavigate }) {
 
   // ---------------- FULL-SCREEN UNAUTHENTICATED ACCESS PORTAL ----------------
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-100 via-indigo-50/40 to-slate-100 p-4 sm:p-6">
+    <div className="flex min-h-[calc(100vh-11rem)] items-center justify-center p-2 sm:p-4">
       <div className="w-full max-w-4xl space-y-5">
         {/* Top University Brand Header */}
         <div className="text-center">
@@ -561,7 +569,7 @@ export default function LoginPortal({ onNavigate }) {
 
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                    Institute Email, Enrollment No., or User ID
+                    College Email / Enrollment ID / Personal Email
                   </label>
                   <div className="relative">
                     <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -570,7 +578,7 @@ export default function LoginPortal({ onNavigate }) {
                       type="text"
                       value={loginId}
                       onChange={(e) => setLoginId(e.target.value)}
-                      placeholder="e.g. aarav@campus.edu, CS202611, or STU-101"
+                      placeholder="e.g. aarav@campus.edu, CS202611, or ananya.rao@gmail.com"
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-3 pl-9 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-100 focus:outline-none"
                     />
                   </div>
@@ -681,14 +689,14 @@ export default function LoginPortal({ onNavigate }) {
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    College Email / ID *
+                    Personal Email *
                   </label>
                   <input
                     required
-                    type="text"
+                    type="email"
                     value={regEmail}
                     onChange={(e) => setRegEmail(e.target.value)}
-                    placeholder="e.g. ananya@campus.edu"
+                    placeholder="e.g. ananya.rao@gmail.com"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
                   />
                 </div>

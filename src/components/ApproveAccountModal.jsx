@@ -7,6 +7,12 @@ import {
   X,
 } from 'lucide-react';
 import { CAMPUS_DEPARTMENTS, useCampus } from '../context/CampusContext';
+import {
+  ACADEMIC_DEPARTMENTS,
+  getCoursesForDept,
+  getSemestersForCourse,
+  inferDepartment,
+} from '../utils/academicStructure';
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -19,17 +25,41 @@ function getDeptPrefix(dept) {
   return 'CS';
 }
 
+function buildDefaultSlot(dept, index = 0, prefix = getDeptPrefix(dept)) {
+  const courses = getCoursesForDept(dept);
+  const targetCourseName = courses[0] || `B.Tech ${prefix}`;
+  const validSems = getSemestersForCourse(targetCourseName, dept);
+  const targetSemester = validSems[0] || 1;
+  return {
+    subjectName: '',
+    subjectCode: `${prefix}40${index + 1}`,
+    targetDepartment: dept,
+    targetCourseName,
+    targetSemester,
+    targetCourse: `${targetCourseName} - Sem ${targetSemester}`,
+    day: DAYS[index % DAYS.length],
+    time: index === 0 ? '10:00 AM - 11:00 AM' : '11:30 AM - 12:30 PM',
+    room: index === 0 ? 'LH-301' : 'LH-302',
+  };
+}
+
 export default function ApproveAccountModal({ applicant, onClose }) {
   const { data, approveUserAccount } = useCampus();
   const isFaculty = applicant?.role === 'Faculty';
 
-  const initialDept = applicant?.department || 'Computer Science';
+  const initialDept =
+    inferDepartment(applicant?.department) || ACADEMIC_DEPARTMENTS[0] || 'Computer Science';
   const initialPrefix = getDeptPrefix(initialDept);
+  const initialCourses = getCoursesForDept(initialDept);
+  const initialCourse = initialCourses[0] || 'B.Tech Computer Science';
+  const initialSemesters = getSemestersForCourse(initialCourse, initialDept);
+  const initialSemester = initialSemesters[0] || 1;
   const suggestedRoll = `${initialPrefix}2026${String((data.students?.length || 0) + 11).padStart(2, '0')}`;
 
   // Student onboarding state
   const [department, setDepartment] = useState(initialDept);
-  const [courseSemester, setCourseSemester] = useState(`B.Tech ${initialPrefix} - Sem 5`);
+  const [course, setCourse] = useState(initialCourse);
+  const [semester, setSemester] = useState(initialSemester);
   const [roll, setRoll] = useState(suggestedRoll);
   const [totalFee, setTotalFee] = useState('68500');
   const [paidAmount, setPaidAmount] = useState('0');
@@ -40,15 +70,7 @@ export default function ApproveAccountModal({ applicant, onClose }) {
   // Faculty onboarding state
   const [designation, setDesignation] = useState('Assistant Professor');
   const [assignedSubjects, setAssignedSubjects] = useState([
-    {
-      subjectName: '',
-      subjectCode: `${initialPrefix}401`,
-      targetCourse: `B.Tech ${initialPrefix} - Sem 5`,
-      targetDepartment: initialDept,
-      day: 'Monday',
-      time: '10:00 AM - 11:00 AM',
-      room: 'LH-301',
-    },
+    buildDefaultSlot(initialDept, 0, initialPrefix),
   ]);
 
   const [submitting, setSubmitting] = useState(false);
@@ -56,11 +78,19 @@ export default function ApproveAccountModal({ applicant, onClose }) {
 
   if (!applicant) return null;
 
+  const availableCourses = getCoursesForDept(department);
+  const availableSemesters = getSemestersForCourse(course, department);
+
   const handleDepartmentChange = (nextDept) => {
     setDepartment(nextDept);
     const nextPrefix = getDeptPrefix(nextDept);
+    const nextCourses = getCoursesForDept(nextDept);
+    const nextCourse = nextCourses[0] || '';
+    const nextSems = getSemestersForCourse(nextCourse, nextDept);
+    const nextSem = nextSems[0] || 1;
     if (!isFaculty) {
-      setCourseSemester(`B.Tech ${nextPrefix} - Sem 5`);
+      setCourse(nextCourse);
+      setSemester(nextSem);
       setRoll(`${nextPrefix}2026${String((data.students?.length || 0) + 11).padStart(2, '0')}`);
     } else {
       setAssignedSubjects((prev) =>
@@ -69,12 +99,22 @@ export default function ApproveAccountModal({ applicant, onClose }) {
             ? {
                 ...row,
                 targetDepartment: nextDept,
-                targetCourse: `B.Tech ${nextPrefix} - Sem 5`,
+                targetCourseName: nextCourse,
+                targetSemester: nextSem,
+                targetCourse: `${nextCourse} - Sem ${nextSem}`,
                 subjectCode: row.subjectCode || `${nextPrefix}401`,
               }
             : row
         )
       );
+    }
+  };
+
+  const handleCourseChange = (nextCourse) => {
+    setCourse(nextCourse);
+    const validSems = getSemestersForCourse(nextCourse, department);
+    if (!validSems.includes(Number(semester))) {
+      setSemester(validSems[0] || 1);
     }
   };
 
@@ -89,18 +129,9 @@ export default function ApproveAccountModal({ applicant, onClose }) {
   };
 
   const addSubjectSlot = () => {
-    const prefix = getDeptPrefix(department);
     setAssignedSubjects((prev) => [
       ...prev,
-      {
-        subjectName: '',
-        subjectCode: `${prefix}40${prev.length + 1}`,
-        targetCourse: `B.Tech ${prefix} - Sem 5`,
-        targetDepartment: department,
-        day: DAYS[prev.length % DAYS.length],
-        time: '11:30 AM - 12:30 PM',
-        room: 'LH-302',
-      },
+      buildDefaultSlot(department, prev.length, getDeptPrefix(department)),
     ]);
   };
 
@@ -110,7 +141,43 @@ export default function ApproveAccountModal({ applicant, onClose }) {
 
   const updateSubjectSlot = (idx, key, value) => {
     setAssignedSubjects((prev) =>
-      prev.map((row, i) => (i === idx ? { ...row, [key]: value } : row))
+      prev.map((row, i) => {
+        if (i !== idx) return row;
+        if (key === 'targetDepartment') {
+          const nextCourses = getCoursesForDept(value);
+          const nextCourseName = nextCourses[0] || '';
+          const nextSems = getSemestersForCourse(nextCourseName, value);
+          const nextSem = nextSems[0] || 1;
+          return {
+            ...row,
+            targetDepartment: value,
+            targetCourseName: nextCourseName,
+            targetSemester: nextSem,
+            targetCourse: `${nextCourseName} - Sem ${nextSem}`,
+          };
+        }
+        if (key === 'targetCourseName') {
+          const nextSems = getSemestersForCourse(value, row.targetDepartment || department);
+          const nextSem = nextSems.includes(Number(row.targetSemester))
+            ? Number(row.targetSemester)
+            : nextSems[0] || 1;
+          return {
+            ...row,
+            targetCourseName: value,
+            targetSemester: nextSem,
+            targetCourse: `${value} - Sem ${nextSem}`,
+          };
+        }
+        if (key === 'targetSemester') {
+          const nextSem = Number(value) || 1;
+          return {
+            ...row,
+            targetSemester: nextSem,
+            targetCourse: `${row.targetCourseName} - Sem ${nextSem}`,
+          };
+        }
+        return { ...row, [key]: value };
+      })
     );
   };
 
@@ -119,9 +186,9 @@ export default function ApproveAccountModal({ applicant, onClose }) {
     setError('');
 
     if (isFaculty) {
-      const validSlots = assignedSubjects.filter(
-        (s) => s.subjectName.trim() && s.subjectCode.trim()
-      );
+      const validSlots = assignedSubjects
+        .filter((s) => s.subjectName.trim() && s.subjectCode.trim())
+        .map(({ targetCourseName: _c, targetSemester: _s, ...rest }) => rest);
       if (validSlots.length === 0) {
         setError('Please assign at least one Subject Name & Code before approving faculty.');
         return;
@@ -144,15 +211,21 @@ export default function ApproveAccountModal({ applicant, onClose }) {
         setSubmitting(false);
       }
     } else {
-      if (!courseSemester.trim() || !roll.trim()) {
-        setError('Course/Semester and Roll Number are required.');
+      const semNum = Number(semester) || 1;
+      if (!course || !semNum || !roll.trim()) {
+        setError('Course, Semester, and Roll Number are required.');
         return;
       }
+      const courseSemester = `${course} - Sem ${semNum}`;
+      const batch = semNum % 2 === 1 ? 'odd' : 'even';
       setSubmitting(true);
       try {
         const res = await approveUserAccount(applicant.id, {
           department,
+          course,
+          semester: semNum,
           courseSemester,
+          batch,
           roll,
           totalFee: Number(totalFee) || 0,
           paidAmount: Number(paidAmount) || 0,
@@ -207,7 +280,7 @@ export default function ApproveAccountModal({ applicant, onClose }) {
         <form onSubmit={handleSubmit} className="space-y-4">
           {!isFaculty ? (
             <>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
                     Department *
@@ -226,16 +299,37 @@ export default function ApproveAccountModal({ applicant, onClose }) {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Course &amp; Semester *
+                    Course *
                   </label>
-                  <input
+                  <select
                     required
-                    type="text"
-                    value={courseSemester}
-                    onChange={(e) => setCourseSemester(e.target.value)}
-                    placeholder="e.g. B.Tech IT - Sem 4"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
-                  />
+                    value={course}
+                    onChange={(e) => handleCourseChange(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+                  >
+                    {availableCourses.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Semester *
+                  </label>
+                  <select
+                    required
+                    value={String(semester)}
+                    onChange={(e) => setSemester(Number(e.target.value))}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+                  >
+                    {availableSemesters.map((sem) => (
+                      <option key={sem} value={String(sem)}>
+                        Semester {sem}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
@@ -300,7 +394,7 @@ export default function ApproveAccountModal({ applicant, onClose }) {
 
               <div className="rounded-xl bg-indigo-50/70 px-3.5 py-2.5 text-[11px] text-indigo-800">
                 Approving will create the Student profile, enroll them in{' '}
-                <strong>{department}</strong> subjects, and generate their itemized fee ledger in MongoDB.
+                <strong>{course} — Sem {semester} ({department})</strong>, and generate their itemized fee ledger in MongoDB.
               </div>
             </>
           ) : (
@@ -405,7 +499,7 @@ export default function ApproveAccountModal({ applicant, onClose }) {
                       </div>
                     </div>
 
-                    <div className="grid gap-2.5 sm:grid-cols-2">
+                    <div className="grid gap-2.5 sm:grid-cols-3">
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-600">
                           Target Department
@@ -426,17 +520,42 @@ export default function ApproveAccountModal({ applicant, onClose }) {
                       </div>
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                          Target Course / Sem
+                          Target Course
                         </label>
-                        <input
-                          type="text"
-                          value={slot.targetCourse}
+                        <select
+                          value={slot.targetCourseName}
                           onChange={(e) =>
-                            updateSubjectSlot(idx, 'targetCourse', e.target.value)
+                            updateSubjectSlot(idx, 'targetCourseName', e.target.value)
                           }
-                          placeholder="e.g. B.Tech IT - Sem 4"
                           className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
-                        />
+                        >
+                          {getCoursesForDept(slot.targetDepartment || department).map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                          Semester
+                        </label>
+                        <select
+                          value={String(slot.targetSemester)}
+                          onChange={(e) =>
+                            updateSubjectSlot(idx, 'targetSemester', e.target.value)
+                          }
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none"
+                        >
+                          {getSemestersForCourse(
+                            slot.targetCourseName,
+                            slot.targetDepartment || department
+                          ).map((sem) => (
+                            <option key={sem} value={String(sem)}>
+                              Sem {sem}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
 

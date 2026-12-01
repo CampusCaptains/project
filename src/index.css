@@ -12,7 +12,7 @@
     --color-brand-indigo-mid: #3730A3;
     --color-brand-teal: #0D9488;
     --color-surface: #FFFFFF;
-    --color-canvas: #F1F5F9;
+    --color-canvas: #F4F7FF;
     --color-border: #E2E8F0;
   }
 
@@ -25,6 +25,8 @@
   body {
     font-family: var(--font-body);
     background-color: var(--color-canvas);
+    background-image: linear-gradient(135deg, #f4f7ff 0%, #eef2ff 45%, #f8fafc 100%);
+    background-attachment: fixed;
   }
 
   h1, h2, h3, h4, h5, h6 {
@@ -43,21 +45,34 @@
     min-height: 100vh;
   }
 
-  /* Public / auth views get a mesh gradient background */
+  /* Authenticated portal & public/auth views get a soft light pastel gradient */
+  .app-canvas {
+    background-color: #f4f7ff;
+    background-image:
+      radial-gradient(ellipse 85% 55% at 15% 0%, rgba(99, 102, 241, 0.08) 0%, transparent 60%),
+      radial-gradient(ellipse 65% 50% at 95% 100%, rgba(14, 165, 233, 0.07) 0%, transparent 55%),
+      linear-gradient(135deg, #f4f7ff 0%, #eef2ff 45%, #f8fafc 100%);
+    background-attachment: fixed;
+  }
+
   .public-canvas {
-    background-color: #EEF2FF;
+    background-color: #f4f7ff;
     background-image:
       radial-gradient(ellipse 80% 60% at 10% 0%, rgba(99, 102, 241, 0.12) 0%, transparent 60%),
-      radial-gradient(ellipse 60% 50% at 90% 100%, rgba(13, 148, 136, 0.10) 0%, transparent 55%),
-      radial-gradient(ellipse 50% 40% at 50% 50%, rgba(30, 58, 138, 0.06) 0%, transparent 70%);
+      radial-gradient(ellipse 60% 50% at 90% 100%, rgba(13, 148, 136, 0.09) 0%, transparent 55%),
+      radial-gradient(ellipse 55% 45% at 50% 45%, rgba(14, 165, 233, 0.06) 0%, transparent 70%),
+      linear-gradient(135deg, #f4f7ff 0%, #eef2ff 45%, #f8fafc 100%);
+    background-attachment: fixed;
     min-height: 100vh;
   }
 
   .auth-canvas {
-    background-color: #EEF2FF;
+    background-color: #f4f7ff;
     background-image:
-      radial-gradient(ellipse 100% 80% at 0% 0%, rgba(99, 102, 241, 0.14) 0%, transparent 55%),
-      radial-gradient(ellipse 70% 60% at 100% 100%, rgba(13, 148, 136, 0.11) 0%, transparent 55%);
+      radial-gradient(ellipse 95% 75% at 5% 0%, rgba(99, 102, 241, 0.14) 0%, transparent 58%),
+      radial-gradient(ellipse 70% 60% at 95% 100%, rgba(13, 148, 136, 0.10) 0%, transparent 55%),
+      linear-gradient(135deg, #f4f7ff 0%, #eef2ff 45%, #f8fafc 100%);
+    background-attachment: fixed;
     min-height: 100vh;
   }
 }

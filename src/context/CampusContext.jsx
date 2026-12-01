@@ -531,7 +531,14 @@ export function CampusProvider({ children }) {
       const courseSemester = (
         onboardingConfig.courseSemester || `B.Tech ${getDeptPrefix(dept)} - Sem 5`
       ).trim();
-      const semester = parseSemesterNumber(courseSemester, 5);
+      const semester =
+        Number(onboardingConfig.semester) || parseSemesterNumber(courseSemester, 5);
+      const course = (
+        onboardingConfig.course ||
+        inferCourse(courseSemester, dept) ||
+        `B.Tech ${getDeptPrefix(dept)}`
+      ).trim();
+      const batch = onboardingConfig.batch || (semester % 2 === 1 ? 'odd' : 'even');
       const totalFee = Math.max(0, Number(onboardingConfig.totalFee ?? 68500) || 0);
       const rawPaid = Math.max(0, Number(onboardingConfig.paidAmount ?? 0) || 0);
       const paidAmount = Math.min(totalFee, rawPaid);
@@ -605,10 +612,14 @@ export function CampusProvider({ children }) {
           id: linkedStudentId,
           name: targetUser.name,
           roll: newRoll,
+          enrollmentNumber: String(onboardingConfig.enrollmentNumber || '').trim(),
           department: dept,
+          course,
           courseSemester,
           semester,
+          batch,
           section: 'A',
+          status: 'Active',
           email: targetUser.email,
           phone: '+91 98000 00000',
           cgpa: 8.2,
@@ -628,8 +639,10 @@ export function CampusProvider({ children }) {
               ? {
                   ...s,
                   department: dept,
+                  course,
                   courseSemester,
                   semester,
+                  batch,
                   roll: newRoll || s.roll,
                   totalFee,
                   paidAmount,
@@ -746,19 +759,27 @@ export function CampusProvider({ children }) {
         );
       }
 
-      const newSlots = assignedSubjects.map((slotSpec, idx) => ({
-        id: `TT-${String(Date.now()).slice(-4)}${idx}`,
-        day: slotSpec.day,
-        time: slotSpec.time,
-        code: slotSpec.subjectCode,
-        subject: slotSpec.subjectName,
-        room: slotSpec.room,
-        faculty: targetUser.name,
-        facultyId: linkedFacultyId,
-        department: slotSpec.targetDepartment || dept,
-        targetCourse: slotSpec.targetCourse,
-        type: 'Lecture',
-      }));
+      const newSlots = assignedSubjects.map((slotSpec, idx) => {
+        const inferredSem = inferSemester({
+          targetCourse: slotSpec.targetCourse,
+          code: slotSpec.subjectCode,
+        });
+        return {
+          id: `TT-${String(Date.now()).slice(-4)}${idx}`,
+          day: slotSpec.day,
+          time: slotSpec.time,
+          code: slotSpec.subjectCode,
+          subject: slotSpec.subjectName,
+          room: slotSpec.room,
+          faculty: targetUser.name,
+          facultyId: linkedFacultyId,
+          department: slotSpec.targetDepartment || dept,
+          targetCourse: slotSpec.targetCourse,
+          ...(inferredSem ? { semester: inferredSem } : {}),
+          ...(inferredSem ? { batch: inferredSem % 2 === 1 ? 'odd' : 'even' } : {}),
+          type: 'Lecture',
+        };
+      });
       if (newSlots.length > 0) {
         updateCollection('timetable', (list) => [...list, ...newSlots]);
       }
