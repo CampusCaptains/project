@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ChevronLeft,
   ChevronRight,
-  Database,
   Mail,
   Pencil,
   Phone,
@@ -23,7 +22,7 @@ import {
   useCascadeFilter,
   useTableSort,
 } from '../components/CascadeFilterBar';
-import { BulkSeedStudentsModal, SemesterRolloverModal } from '../components/AdminAcademicOpsModals';
+import { SemesterRolloverModal } from '../components/AdminAcademicOpsModals';
 import {
   ACADEMIC_DEPARTMENTS,
   getCoursesForDept,
@@ -301,7 +300,6 @@ export default function StudentsPage({ globalSearch = '' }) {
   const [editingStudent, setEditingStudent] = useState(null);
   const [detailStudentId, setDetailStudentId] = useState(null);
   const [rolloverOpen, setRolloverOpen] = useState(false);
-  const [bulkSeedOpen, setBulkSeedOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
 
@@ -497,14 +495,6 @@ export default function StudentsPage({ globalSearch = '' }) {
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   Roll-Over
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBulkSeedOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-teal-700"
-                >
-                  <Database className="h-3.5 w-3.5" />
-                  Bulk Seed (300)
                 </button>
                 <button
                   type="button"
@@ -1034,12 +1024,9 @@ export default function StudentsPage({ globalSearch = '' }) {
         </div>
       )}
 
-      {/* Admin Roll-Over & Bulk Seed Modals */}
+      {/* Admin Roll-Over Modal */}
       {canManage && (
-        <>
-          <SemesterRolloverModal open={rolloverOpen} onClose={() => setRolloverOpen(false)} />
-          <BulkSeedStudentsModal open={bulkSeedOpen} onClose={() => setBulkSeedOpen(false)} />
-        </>
+        <SemesterRolloverModal open={rolloverOpen} onClose={() => setRolloverOpen(false)} />
       )}
     </div>
   );

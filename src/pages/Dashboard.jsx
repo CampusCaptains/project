@@ -7,7 +7,6 @@ import {
   CalendarDays,
   CheckCircle2,
   ClipboardList,
-  Database,
   GraduationCap,
   IndianRupee,
   Lock,
@@ -21,7 +20,7 @@ import {
 } from 'lucide-react';
 import { departmentsMatch, useCampus } from '../context/CampusContext';
 import ApproveAccountModal from '../components/ApproveAccountModal';
-import { BulkSeedStudentsModal, SemesterRolloverModal } from '../components/AdminAcademicOpsModals';
+import { SemesterRolloverModal } from '../components/AdminAcademicOpsModals';
 import {
   ACADEMIC_DEPARTMENTS,
   ALL_CLASSES,
@@ -86,7 +85,6 @@ function AdminDashboard({
   rejectUserAccount,
   setApprovingUser,
   onOpenRollover,
-  onOpenBulkSeed,
 }) {
   const totalStudents = data.students.length;
   const totalFaculty  = data.faculty.length;
@@ -159,14 +157,6 @@ function AdminDashboard({
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Semester Roll-Over{rolloverHistory?.length ? ` (${rolloverHistory.length})` : ''}
-          </button>
-          <button
-            type="button"
-            onClick={onOpenBulkSeed}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700"
-          >
-            <Database className="h-3.5 w-3.5" />
-            Seed ~300 Students
           </button>
           {pendingUsers.length > 0 && (
             <div className="flex items-center gap-2 rounded-xl bg-amber-50 px-4 py-2 ring-1 ring-amber-200">
@@ -694,7 +684,6 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
 
   const [approvingUser, setApprovingUser] = useState(null);
   const [rolloverOpen, setRolloverOpen] = useState(false);
-  const [bulkSeedOpen, setBulkSeedOpen] = useState(false);
 
   if (activeRole === 'admin') {
     return (
@@ -708,7 +697,6 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
           rejectUserAccount={rejectUserAccount}
           setApprovingUser={setApprovingUser}
           onOpenRollover={() => setRolloverOpen(true)}
-          onOpenBulkSeed={() => setBulkSeedOpen(true)}
         />
         {approvingUser && (
           <ApproveAccountModal
@@ -719,10 +707,6 @@ export default function Dashboard({ onNavigate, onOpenCopilot }) {
         <SemesterRolloverModal
           open={rolloverOpen}
           onClose={() => setRolloverOpen(false)}
-        />
-        <BulkSeedStudentsModal
-          open={bulkSeedOpen}
-          onClose={() => setBulkSeedOpen(false)}
         />
       </>
     );

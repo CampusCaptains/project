@@ -22,8 +22,8 @@ async function runCliSeed() {
   const bulkStudents = generateBulkStudents(10);
 
   if (resetMode) {
-    const delRes = await studentsCol.deleteMany({ id: { $regex: /^STU-BULK-/ } });
-    console.log(`Removed ${delRes.deletedCount} previously bulk-seeded students.`);
+    const delRes = await studentsCol.deleteMany({ id: { $regex: /^STU-[2-9]\d{2}$/ } });
+    console.log(`Removed ${delRes.deletedCount} previously seeded built-in students.`);
   }
 
   const ops = bulkStudents.map((st) => ({

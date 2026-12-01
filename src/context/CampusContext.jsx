@@ -11,7 +11,7 @@ import {
 import { detectTimetableConflicts } from '../utils/timetableConflicts';
 import { computeLetterGrade, generateBulkStudentsLocal, HARD_COPY_STATUSES } from '../utils/studentBulkSeed';
 
-const STORAGE_KEY = 'smart_campus_v1';
+const STORAGE_KEY = 'smart_campus_v2';
 const USER_STORAGE_KEY = 'smart_campus_current_user_v1';
 
 const DEFAULT_STUDENT_ATTENDANCE = [
